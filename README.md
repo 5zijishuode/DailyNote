@@ -2,7 +2,7 @@
 
 把几句工作要点、当天的 Codex 讨论和工程文件整理成可编辑的中文日报。适合要向团队说明技术进展、方案取舍、验证结果和待办的研发人员。
 
-**Windows x64 · .NET Framework 4.8 · 中文界面 · MIT**
+**Windows 10 / 11 · x64 免安装版 · .NET Framework 4.8 或更新版 · 中文界面 · MIT**
 
 [下载 Windows 免安装版](https://github.com/5zijishuode/DailyNote/releases/download/v1.0.0/DailyNote-1.0.0-win-x64.zip) · [查看最新 Release](https://github.com/5zijishuode/DailyNote/releases/latest) · [接入模型](docs/SETUP.md) · [数据范围和隐私](SECURITY.md)
 
@@ -61,6 +61,8 @@
 工作区标题与对话依赖本机 Codex 的索引和会话格式。版本差异、归档、远端会话或缺少本地记录都可能导致无法匹配。可继续手写或仅使用工程文件。生成需要联网。应用没有定时任务、飞书自动填写或自动提交功能。
 
 ## 参与开发
+
+持续集成在 Windows Server 2025 x64 上构建，在 Windows 11 Arm64 客户端上运行同一个 x64 免安装程序。Windows 11 的测试会校验压缩包、运行离线用例，并从含中文和空格的路径启动、检查和关闭主窗口。Intel 或 AMD 电脑上的原生 Windows 11 x64 复测见[客户端测试步骤](CONTRIBUTING.md#客户端兼容性测试)。
 
 在 Windows x64 上运行 `.\Build.cmd` 构建，运行 `.\Build.cmd test` 执行离线测试。开发版、打包与目录结构见[贡献指南](CONTRIBUTING.md)。反馈问题请使用脱敏的虚构材料，参见[安全说明](SECURITY.md#反馈问题)。
 

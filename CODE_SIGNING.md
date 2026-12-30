@@ -16,7 +16,7 @@ DailyNote currently has one maintainer. The same maintainer performs these roles
 
 ## Release procedure
 
-1. Build from the [public repository](https://github.com/5zijishuode/DailyNote) on GitHub-hosted Windows runners. Review changes to the build scripts and pinned actions. Run offline tests using synthetic data. Check the version, the packaging allow-list and the contents of both archives.
+1. Build from the [public repository](https://github.com/5zijishuode/DailyNote) on GitHub-hosted Windows runners. Review changes to the build scripts and pinned actions. Run offline tests using synthetic data. Check the version, the packaging allow-list and the contents of both archives. Require both the x64 build and a Windows 11 client test of that same portable executable to pass before requesting a signature.
 2. Only a manual [Windows build](https://github.com/5zijishuode/DailyNote/actions/workflows/windows.yml) on `main` for a new version can request signing. Pull requests and ordinary pushes have no signing credentials. Submit only `DailyNote.exe` from the selected run. Local builds are ineligible.
 3. Before approval, examine the repository, commit, workflow run, product name, file version and intended release. Reject unreviewed or unexpected artifacts. The signing service must enforce the product and version restrictions in the project's [artifact configuration](https://github.com/5zijishuode/DailyNote/blob/main/docs/signpath.xml).
 4. Verify the returned Authenticode signature, expected publisher, timestamp and version. Package the verified file without recompiling it, verify archive contents and produce SHA-256 checksums. A failed signing request stops the signed release path. Publication is a separate manual review.

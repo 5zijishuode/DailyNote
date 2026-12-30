@@ -17,7 +17,7 @@ $common = @(
 $source = $common + @(
     '.editorconfig', '.gitattributes', '.gitignore', '.github/PULL_REQUEST_TEMPLATE.md',
     '.github/ISSUE_TEMPLATE/bug_report.md', '.github/workflows/windows.yml', 'docs/signpath.xml',
-    'Build.cmd', 'Build.ps1', 'Test.ps1', 'Release.ps1',
+    'Build.cmd', 'Build.ps1', 'Test.ps1', 'Test-Windows.ps1', 'Release.ps1',
     'DailyNote.csproj', 'src/app.manifest', 'src/App.cs', 'src/AssemblyInfo.cs',
     'src/ChatChoice.cs', 'src/ChatChoice.xaml', 'src/Conversation.cs', 'src/Core.cs', 'src/DailyNote.ico', 'src/DraftFiles.cs',
     'src/Evidence.cs', 'src/Float.xaml', 'src/OpenAiClient.cs', 'src/Picker.cs',

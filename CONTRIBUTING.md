@@ -4,7 +4,7 @@
 
 ## 基本环境
 
-在 Windows x64 上使用 .NET Framework 4.8 或兼容更新版，需要 Windows 自带的 WPF 和 `winsqlite3.dll`。编译脚本调用 `Framework64\v4.0.30319\csc.exe`，无需下载 NuGet 包。测试需要可用的 Windows 桌面会话和当前用户的 DPAPI，不依赖飞书、真实工程、API 密钥或已登录的 Codex。
+在 Windows 10 或 Windows 11 上使用 .NET Framework 4.8 或兼容更新版，需要 Windows 自带的 WPF 和 `winsqlite3.dll`。编译脚本调用 `Framework64\v4.0.30319\csc.exe`，输出始终为 x64，无需下载 NuGet 包。测试需要可用的 Windows 桌面会话和当前用户的 DPAPI，不依赖飞书、真实工程、API 密钥或已登录的 Codex。
 
 ### 快速构建
 
@@ -29,6 +29,21 @@
 `Build.ps1` 支持 `-Destination` 选择可执行文件路径。`Test.ps1` 将合成数据、测试日志和预览图片放在 `artifacts\tests` 下的新目录。测试使用模拟 HTTP，正式版不含测试入口。可选的 `.\Test.ps1 -LiveCodex` 会将**虚构示例**发给已登录的 Codex 并使用该账号额度。它不测试付费 API。请勿把 API Key 作为命令行参数传入。
 
 也可用 Visual Studio 打开 `DailyNote.csproj`。建议安装 .NET 桌面开发负载和 [.NET Framework 4.8 Developer Pack](https://dotnet.microsoft.com/download/dotnet-framework/net48)，使用 x64 的 Release 或 Debug 配置。Test 配置只构建测试程序，完整测试请运行上述脚本。
+
+## 客户端兼容性测试
+
+从当前主分支的源码根目录运行。仅下载 v1.0.0 的程序包或旧源码包不会包含新脚本。
+
+| 环境 | 测试方式 |
+| --- | --- |
+| Windows 11 x64（Intel / AMD） | 在允许执行本地脚本的 64 位 PowerShell 中运行 `.\Test-Windows.ps1 -RequireWindows11`，原生测试 x64 程序 |
+| Windows 11 Arm64 | 同一命令使用 Windows 的 [x64 应用仿真](https://learn.microsoft.com/windows/arm/apps-on-arm-x86-emulation)。GitHub Actions 的 `windows-11-arm` 运行此项 |
+| Windows 10 x64 | 使用 `.\Test-Windows.ps1` 复测。指定 `-RequireWindows11` 时会按预期拒绝 Windows 10 |
+| Windows Server 2025 x64 | 构建、离线测试和打包使用 `.\Release.ps1`。服务器环境不能通过客户端身份检查 |
+
+脚本核对客户端类型、系统内部版本、处理器架构和 [.NET Framework 版本](https://learn.microsoft.com/en-us/dotnet/framework/install/how-to-determine-which-versions-are-installed)。本地模式会先生成一套新包。测试校验两个 ZIP 的 SHA-256、程序名称、版本和 x64 标记，然后在 `artifacts` 下单独提取程序，验证中文及空格路径下的主窗口可以启动、响应、正常退出。测试只关闭本次启动的实例，失败时请查看终端信息。若系统限制 PowerShell 脚本，可用 `.\Build.cmd test` 单独运行离线用例，无需修改安全设置。
+
+CI 在 [GitHub 托管的两类运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)之间通过本次运行的制品 ID 传递压缩包。Windows 11 任务使用 `-BuildDirectory` 参数，先独立执行 `Build.cmd test`，再测试上游构建的 x64 程序。此参数会运行目录中压缩包内的程序，只能指向可信构建的输出。校验和不能证明来源可信。两个任务都通过后才允许申请签名。
 
 ## 代码入口
 
