@@ -59,4 +59,29 @@
 Get-FileHash -Path .\DailyNote-*-*.zip -Algorithm SHA256
 ```
 
+## Windows 构建与签名
+
+推送至 `main` 或向其发起 PR 时，[Windows build](https://github.com/5zijishuode/DailyNote/actions/workflows/windows.yml) 在 GitHub 托管的 Windows 上执行 `Release.ps1`。普通构建不调用在线模型或签名服务，不上传测试数据和日志目录。`unsigned-test-*` 是短期验证包，公开下载请使用 [Releases](https://github.com/5zijishuode/DailyNote/releases)。本机构建无需配置 SignPath。
+
+### 维护者首次配置
+
+1. 获得基金会批准后，在 SignPath 中关联本仓库的 GitHub 构建来源。按[配置文件](https://github.com/5zijishuode/DailyNote/blob/main/docs/signpath.xml)设置默认制品规则。输入为 ZIP 根目录下唯一的 `DailyNote.exe`。要求产品名 `DailyNote`，产品和文件版本均等于传入的四段式 `version`。签名策略要求人工批准，提交凭据仅有发起请求的权限。
+2. 在仓库设置中创建名为 `signpath` 的 Environment，将部署来源限制为 `main` 分支。只在此环境内设置下表中的项目。启用 GitHub 和 SignPath 多因素认证。切勿在仓库、PR、Issue、工作流输入或构建日志中粘贴令牌。
+
+| 类型 | 名称 | 值 |
+| --- | --- | --- |
+| Environment secret | `SIGNPATH_API_TOKEN` | 仅限本项目的 SignPath 提交凭据 |
+| Environment variable | `SIGNPATH_ORGANIZATION_ID` | 获批组织的 ID |
+| Environment variable | `SIGNPATH_PROJECT_SLUG` | 获批项目的 slug |
+| Environment variable | `SIGNPATH_SIGNING_POLICY_SLUG` | 要求人工审批的签名策略 slug |
+
+### 发起签名
+
+1. 将 `Release.ps1`、程序集版本及发布说明同步至新版本。审查提交、构建脚本、签名策略和待发文件，确认主分支构建通过。签名状态以实际结果为准。
+2. 通过 Actions → Windows build → Run workflow 选择 `main`。`sign_version` 留空只进行离线验证，填写与源码一致且尚未创建标签的版本号（如 `1.0.1`）才会请求签名。工作流只读取仓库，不创建标签或发布 Release。
+3. 在 SignPath 核对仓库、提交、工作流、文件和版本，确认后手动批准。工作流最多等待一小时。认证失败或超时应先核对原请求，不能用未签名包替换签名版本。
+4. 验签任务使用 `-SignedExecutable` 接收返回的文件，不重新编译。只有通过验证才会生成 `signed-review-*`。下载后解压，核对程序签名、两个 ZIP 的 SHA-256 和源码版本，再手动发布。发布说明注明本版本签名状态，并提供标题为 [Code signing policy](CODE_SIGNING.md) 的有效链接。
+
+参见 [SignPath 开源条件](https://signpath.org/terms) 和 [GitHub Actions 接入说明](https://docs.signpath.io/trusted-build-systems/github)。
+
 本项目采用 [MIT 许可证](LICENSE)。请保留版权和许可声明。

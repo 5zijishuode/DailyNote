@@ -6,11 +6,13 @@
 
 [下载 Windows 免安装版](https://github.com/5zijishuode/DailyNote/releases/download/v1.0.0/DailyNote-1.0.0-win-x64.zip) · [查看最新 Release](https://github.com/5zijishuode/DailyNote/releases/latest) · [接入模型](docs/SETUP.md) · [数据范围和隐私](SECURITY.md)
 
+[Code signing policy](CODE_SIGNING.md) · [Windows 构建与离线测试](https://github.com/5zijishuode/DailyNote/actions/workflows/windows.yml) · **v1.0.0 未签名**
+
 ![用虚构的调试记录生成三栏日报](docs/images/editor.png)
 
 ## 第一次使用
 
-1. 从 Release 下载文件名以 `win-x64.zip` 结尾的压缩包，完整解压后双击 `DailyNote.exe`。程序无需管理员权限，当前构建未签名，请核实下载来源和 [SHA-256 校验值](https://github.com/5zijishuode/DailyNote/releases/download/v1.0.0/SHA256SUMS.txt)。源码包的构建方式见[贡献指南](CONTRIBUTING.md)。
+1. 从 Release 下载文件名以 `win-x64.zip` 结尾的压缩包，核实下载来源和 [SHA-256 校验值](https://github.com/5zijishuode/DailyNote/releases/download/v1.0.0/SHA256SUMS.txt)。完整解压后双击 `DailyNote.exe`，无需管理员权限。各版本的签名状态见对应发布说明。源码包的构建方式见[贡献指南](CONTRIBUTING.md)。
 2. 打开右上角「模型设置」，选择下表的一种方式，检查后保存。
 3. 先点「试用示例」查看虚构要点。点「生成日报」时会调用所选服务，使用对应账户的额度。也可以直接在右侧编辑，无需生成。
 4. 用「清空」换成自己的要点。写清做了什么、观察到什么、还有什么没确认。明天已有安排或需要同事协助时，也写在要点中。

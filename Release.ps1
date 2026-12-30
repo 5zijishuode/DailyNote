@@ -1,6 +1,9 @@
-# Local only. Build and test from the exact allow-list, never from a working tree wildcard.
+# Offline packaging. Only files on this list can enter an archive.
 [CmdletBinding()]
-param()
+param(
+    [ValidateNotNullOrEmpty()][string]$SignedExecutable,
+    [switch]$PassThru
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -9,11 +12,12 @@ $version = '1.0.0'
 $common = @(
     'LICENSE', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md',
     'docs/SETUP.md', 'docs/images/editor.png', 'docs/images/api.png', 'docs/images/sources.png',
-    'docs/images/conversations.png'
+    'docs/images/conversations.png', 'CODE_SIGNING.md'
 )
 $source = $common + @(
     '.editorconfig', '.gitattributes', '.gitignore', '.github/PULL_REQUEST_TEMPLATE.md',
-    '.github/ISSUE_TEMPLATE/bug_report.md', 'Build.cmd', 'Build.ps1', 'Test.ps1', 'Release.ps1',
+    '.github/ISSUE_TEMPLATE/bug_report.md', '.github/workflows/windows.yml', 'docs/signpath.xml',
+    'Build.cmd', 'Build.ps1', 'Test.ps1', 'Release.ps1',
     'DailyNote.csproj', 'src/app.manifest', 'src/App.cs', 'src/AssemblyInfo.cs',
     'src/ChatChoice.cs', 'src/ChatChoice.xaml', 'src/Conversation.cs', 'src/Core.cs', 'src/DailyNote.ico', 'src/DraftFiles.cs',
     'src/Evidence.cs', 'src/Float.xaml', 'src/OpenAiClient.cs', 'src/Picker.cs',
@@ -93,11 +97,29 @@ foreach ($name in $source) {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     [IO.File]::Copy((Join-Path $PSScriptRoot $name), $target, $false)
 }
-& (Join-Path $stage 'Test.ps1')
 $exe = Join-Path $stage 'DailyNote.exe'
-& (Join-Path $stage 'Build.ps1') -Destination $exe
-if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion -ne ($version + '.0')) {
-    throw 'Version does not match the compiled program.'
+if ($PSBoundParameters.ContainsKey('SignedExecutable')) {
+    # Only accept the returned program. Never rebuild it or fall back to an unsigned one.
+    $inputFile = Get-Item -LiteralPath $SignedExecutable -Force
+    if ($inputFile.Name -cne 'DailyNote.exe' -or $inputFile.PSIsContainer -or
+        ($inputFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Expected a regular DailyNote.exe from the signing job.'
+    }
+    [IO.File]::Copy($inputFile.FullName, $exe, $false)
+    $signature = Get-AuthenticodeSignature -LiteralPath $exe
+    if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
+        !$signature.SignerCertificate -or !$signature.TimeStamperCertificate -or
+        $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -cne 'SignPath Foundation') {
+        throw 'Expected a valid, timestamped SignPath Foundation signature.'
+    }
+} else {
+    & (Join-Path $stage 'Test.ps1') | Out-Host
+    & (Join-Path $stage 'Build.ps1') -Destination $exe | Out-Host
+}
+$info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+if ($info.ProductName -cne 'DailyNote' -or $info.ProductVersion -cne ($version + '.0') -or
+    $info.FileVersion -cne ($version + '.0')) {
+    throw 'Product or version does not match the release.'
 }
 [void](New-Item -ItemType Directory -Path $out)
 $srcZip = Join-Path $out "DailyNote-$version-source.zip"
@@ -108,4 +130,7 @@ $hashes = foreach ($zip in @($srcZip, $winZip)) {
     (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($zip)
 }
 [IO.File]::WriteAllLines((Join-Path $out 'SHA256SUMS.txt'), [string[]]$hashes, [Text.Encoding]::ASCII)
-Write-Output "Local release verified: $out"
+Write-Host "Archives verified: $out"
+if ($PassThru) {
+    [pscustomobject]@{ Directory = $out; Executable = $exe; Version = $version }
+}
