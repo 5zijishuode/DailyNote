@@ -65,12 +65,26 @@ namespace DailyNote
             }
         }
 
+        // 运行离线发布用例时覆盖飞书映射，不启动浏览器或调用服务。
         static void ReleaseCases()
         {
-            DraftCases();
-            ProviderCases();
-            NetworkCases();
-            ScopeCases();
+            DraftCases(); // 原有草稿导入和回写
+            FeishuCases(); // 校对飞书两栏和三栏的最终正文
+            ProviderCases(); // 本机账号与设置
+            NetworkCases(); // 模拟模型服务
+            ScopeCases(); // 素材范围
+        }
+
+        // 用虚构草稿核对映射、提交开关初始状态和打包资源，不加载个人配置。
+        static void FeishuCases()
+        {
+            var draft = new[] { "核对样件", "整理结果", "需要图纸" }; // 三栏内容必须彼此独立
+            var two = Feishu.MapFields(draft, 2); // 飞书表单少一栏时合并协助事项
+            Verify(two.SequenceEqual(new[] { "核对样件\r\n\r\n需要协调与帮助\r\n需要图纸", "整理结果" }), "Feishu two fields"); // 计划不重复
+            Verify(Feishu.MapFields(draft, 3).SequenceEqual(new[] { "核对样件", "整理结果", "需要图纸" }), "Feishu three fields"); // 切回三栏原稿不变
+            var view = (Window)System.Windows.Markup.XamlReader.Parse(Assets.Read("Feishu.xaml")); // 验证内嵌窗口可加载
+            Verify(!((Button)view.FindName("Submit")).IsEnabled && Assets.Read("Feishu.cjs").Length > 0, "Feishu defaults"); // 未核对不能提交
+            view.Close(); // 释放本次的离线窗口
         }
 
         static void DraftCases()

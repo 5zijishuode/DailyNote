@@ -127,195 +127,233 @@ namespace DailyNote
             return s.Length > max ? s.Substring(0, max) + "…" : s;
         }
 
+        // 启动时装载主窗并绑定操作，飞书会话只在用户主动操作时打开。
         internal App()
         {
-            MainWindow = WindowFrom("Window.xaml");
-            var win = MainWindow;
-            win.MinHeight = Math.Min(win.MinHeight, SystemParameters.WorkArea.Height - 12);
-            win.Width = Math.Min(win.Width, SystemParameters.WorkArea.Width - 12);
-            win.Height = Math.Min(win.Height, SystemParameters.WorkArea.Height - 12);
-            var root = Get<Grid>("Root");
+            MainWindow = WindowFrom("Window.xaml"); // 从内嵌资源加载主窗口
+            var win = MainWindow; // 下面的对话框都归主窗管理
+            win.MinHeight = Math.Min(win.MinHeight, SystemParameters.WorkArea.Height - 12); // 小屏幕也能看到底部状态栏
+            win.Width = Math.Min(win.Width, SystemParameters.WorkArea.Width - 12); // 给桌面边缘留出空隙
+            win.Height = Math.Min(win.Height, SystemParameters.WorkArea.Height - 12); // 避开系统任务栏
+            var root = Get<Grid>("Root"); // 按内容区域的实际大小排版
+            // 窗口缩放时调整标题和正文间距。
             root.SizeChanged += delegate
             {
-                bool shortWin = root.ActualHeight < 660;
-                Label("DateText").Visibility = Show(root.ActualWidth >= 850);
-                root.RowDefinitions[0].Height = new GridLength(shortWin ? 58 : 76);
-                root.RowDefinitions[2].Height = new GridLength(shortWin ? 36 : 48);
-                Get<Grid>("Body").Margin = shortWin ? new Thickness(14, 12, 14, 0) : new Thickness(22, 21, 22, 0);
-                Get<Border>("RightPanel").Padding = Get<Border>("LeftPanel").Padding = shortWin ? new Thickness(16, 11, 16, 12) : new Thickness(22, 18, 22, 20);
-                Get<Grid>("ImportBar").Margin = shortWin ? new Thickness(0, 1, 0, 8) : new Thickness(0, 9, 0, 13);
+                bool shortWin = root.ActualHeight < 660; // 高度不足时压缩留白
+                Label("DateText").Visibility = Show(root.ActualWidth >= 960); // 窄窗口给飞书和设置按钮留出空间
+                root.RowDefinitions[0].Height = new GridLength(shortWin ? 58 : 76); // 缩短标题区
+                root.RowDefinitions[2].Height = new GridLength(shortWin ? 36 : 48); // 保留底部状态提示
+                Get<Grid>("Body").Margin = shortWin ? new Thickness(14, 12, 14, 0) : new Thickness(22, 21, 22, 0); // 紧凑模式收窄正文两侧
+                Get<Border>("RightPanel").Padding = Get<Border>("LeftPanel").Padding = shortWin ? new Thickness(16, 11, 16, 12) : new Thickness(22, 18, 22, 20); // 左右面板保持相同的内边距
+                Get<Grid>("ImportBar").Margin = shortWin ? new Thickness(0, 1, 0, 8) : new Thickness(0, 9, 0, 13); // 给手写区多留几行
             };
-            notes = Get<TextBox>("Notes");
+            notes = Get<TextBox>("Notes"); // 跟踪生成用的手写要点
+            Btn("Feishu").Click += OpenFeishu; // 进入独立窗口，不改变本地草稿的保存状态
+            // 从标题栏选择复制模板。
             Btn("Layouts").Click += delegate { EditLayout(); };
+            // 从正文下方预览排版。
             Btn("LayoutQuick").Click += delegate { EditLayout(); };
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++) // 三栏各自可编辑和复制
             {
-                int n = i;
-                fields[i] = Get<TextBox>("Field" + i);
-                copies[i] = Btn("Copy" + i);
+                int n = i; // 固定回调对应的栏号
+                fields[i] = Get<TextBox>("Field" + i); // 正文也用于飞书预览
+                copies[i] = Btn("Copy" + i); // 逐栏控制复制权限
+                // 点击展开时只编辑当前栏。
                 Btn("Expand" + i).Click += delegate
                 {
-                    Expand(n);
+                    Expand(n); // 用大窗口核对长文本
                 };
+                // 逐栏复制不附加标题。
                 copies[i].Click += delegate
                 {
-                    CopyPart(n);
+                    CopyPart(n); // 按当前栏的确认状态复制
                 };
+                // 手工修改正文后更新引用和可用操作。
                 fields[i].TextChanged += delegate
                 {
-                    if (loading)
-                        return;
-                    if (n == 1)
+                    if (loading) // 恢复整稿时统一刷新
+                        return; // 不把加载当作手工修改
+                    if (n == 1) // 明日计划的建议需要本人确认
                     {
-                        planQuote = "";
-                        if (String.IsNullOrWhiteSpace(fields[1].Text))
-                            pending = false;
+                        planQuote = ""; // 编辑后不再引用旧计划依据
+                        if (String.IsNullOrWhiteSpace(fields[1].Text)) // 删除全部计划就没有待确认内容
+                            pending = false; // 解除建议标记
                     }
 
-                    if (n == 2)
-                        helpQuote = "";
-                    copied = false;
-                    Sync();
+                    if (n == 2) // 协助内容可能已偏离原文
+                        helpQuote = ""; // 撤掉旧的协助依据
+                    copied = false; // 编辑后重新启用离开提醒
+                    Sync(); // 立即更新各栏状态
                 };
             }
 
+            // 手写要点变化后检查草稿是否过时。
             notes.TextChanged += delegate
             {
-                if (loading)
-                    return;
-                copied = false;
-                if (example && notes.Text.Trim() != DemoNotes)
-                    example = false;
-                Sync();
-                if (Stale)
+                if (loading) // 加载时由恢复逻辑维护状态
+                    return; // 不覆盖恢复中的标记
+                copied = false; // 要点尚未保存
+                if (example && notes.Text.Trim() != DemoNotes) // 用户已将示例换成自己的要点
+                    example = false; // 退出示例模式
+                Sync(); // 重新计算生成和复制状态
+                if (Stale) // 先提醒要点与原稿不一致
                     Message("要点已改，右侧仍为上一稿。请重新生成，或点击“沿用原稿”继续复制。", true);
-                else if (notes.Text.Length >= 8000)
+                else if (notes.Text.Length >= 8000) // 达到输入框字符上限
                     Message("要点已达 8000 字上限，请检查末尾是否完整。", true);
-                else if (HasNotes)
+                else if (HasNotes) // 已有材料可以生成
                     Message("按 Ctrl + Enter 生成日报。请先去除不宜发送到云端的内容。", false);
-                else
+                else // 空要点给出入门提示
                     Message("写几句工作要点，或先试用示例。", false);
             };
+            // 生成期间同一按钮用于取消。
             Btn("Generate").Click += async delegate
             {
-                if (Busy)
-                    running.Cancel();
+                if (Busy) // 已有生成任务时不并发启动
+                    running.Cancel(); // 通知当前任务停止
                 else
-                    await Generate();
+                    await Generate(); // 等待新草稿返回
             };
+            // 选择本次扩写使用的来源。
             Btn("Projects").Click += delegate
             {
-                Choose();
+                Choose(); // 打开工作区选择器
             };
+            // 调整模型和工作区配置。
             Btn("Settings").Click += delegate
             {
-                Configure();
+                Configure(); // 回到主窗后刷新账号显示
             };
+            // 从本地恢复三栏草稿。
             Btn("OpenFile").Click += delegate
             {
-                var dlg = new OpenFileDialog
+                var dlg = new OpenFileDialog // 只允许选择一份现有草稿
                 {
-                    Filter = "日报草稿 (*.txt)|*.txt",
-                    CheckFileExists = true,
-                    Multiselect = false
+                    Filter = "日报草稿 (*.txt)|*.txt", // 限定草稿为文本格式
+                    CheckFileExists = true, // 不创建新文件
+                    Multiselect = false // 避免合并不同日报
                 };
-                if (dlg.ShowDialog(win) == true)
-                    OpenDraft(dlg.FileName);
+                if (dlg.ShowDialog(win) == true) // 取消选择时不替换原稿
+                    OpenDraft(dlg.FileName); // 读取正文和计划确认标记
             };
+            // 移除导入素材前确认是否放弃原稿。
             Btn("DropSources").Click += delegate
             {
-                if (sources.Count == 0)
-                    return;
+                if (sources.Count == 0) // 没有素材就保留当前正文
+                    return; // 本次无需刷新
                 if (HasText && MessageBox.Show(win, "移除所有对话和文件摘录也会清空当前草稿，保留手写要点。继续吗？", "移除素材", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                    return;
-                ApplySources(new List<ImportItem>());
+                    return; // 用户取消，保留来源和草稿
+                ApplySources(new List<ImportItem>()); // 清空来源并同步关联草稿
             };
+            // 载入虚构的试用内容。
             Btn("Sample").Click += delegate
             {
-                StartOver(true);
+                StartOver(true); // 保留示例标记以限制发送
             };
+            // 准备重新填写。
             Btn("Clear").Click += delegate
             {
-                StartOver(false);
+                StartOver(false); // 重置到空白草稿
             };
+            // 在两版草稿之间切换。
             Btn("Back").Click += delegate
             {
-                Undo();
+                Undo(); // 恢复上一版和对应来源
             };
+            // 用户选择保留旧稿时重新关联要点。
             Btn("UseDraft").Click += delegate
             {
-                from = notes.Text.Trim();
-                planQuote = helpQuote = detailTip = "";
-                Sync();
+                from = notes.Text.Trim(); // 以当前要点为新的对照基准
+                planQuote = helpQuote = detailTip = ""; // 不再展示旧要点的引用
+                Sync(); // 恢复草稿操作
                 Message("已保留右侧原稿，新增的要点不会自动合并。", false);
             };
+            // 逐栏粘贴时打开置顶小窗。
             Btn("Pin").Click += delegate
             {
-                Float();
+                Float(); // 切换到悬浮模式
             };
+            // 按所选模板复制整稿。
             Btn("CopyAll").Click += delegate
             {
-                CopyWhole();
+                CopyWhole(); // 不触发网页填写
             };
+            // 用户确认 AI 建议后开放发送。
             Btn("Confirm").Click += delegate
             {
-                pending = false;
-                Sync();
+                pending = false; // 清除计划待确认标志
+                Sync(); // 更新复制和预览权限
                 Message("计划已确认，可以复制使用了。", false);
             };
+            // 说明本地操作和网络发送范围。
             Btn("Info").Click += delegate
             {
-                MessageBox.Show(win, "选择工作区\r\n按 Codex 对话标题或目录搜索。鼠标悬停可看完整标题和路径。同一目录有多条当天对话时，先选对话标题。工程文件按目录提取。“推测关联”需单独核对、勾选。无法匹配时显示目录名。点击“排除”可长期跳过私人目录，“已排除”可恢复。\r\n\r\n" + "素材范围\r\n勾选工作区会读取该目录内今天的 Codex 问答和工程文件。也可点标签单独选择来源。未勾选的项目只查本机索引和文件信息。按本机时间筛选消息与文件，修改时间不代表完成时间。方案讨论可单独成稿，不等于实测。导入前请分别检查两类摘录。\r\n\r\n" + "生成与复制\r\nCtrl + Enter 生成，Esc 取消。可直接编辑，按 Alt + 1、2、3 分别复制，也可以打开悬浮复制小窗。\r\n\r\n" + "内容核对\r\n橙色标记的明日计划是 AI 建议，请修改或确认后再复制。将鼠标放在明日计划或协助栏的标题上，可查看相应的原文依据。核对数量、型号、状态和日期后，再由你提交。\r\n\r\n" + "数据和账号\r\n点击生成时，将手写要点、日期和所选摘录交给当前选择的 Codex 或官方 OpenAI API 处理。API 独立计费。不会额外上传目录名和对话标题。请先删除敏感信息。无需授权办公平台，不截屏或自动提交。\r\n\r\n" + "日报模板仅保存在本机，复制全文与导出成稿将按所选模板排版。草稿不会自动保存。保存草稿会在你选择的位置写入明文。复制的内容受 Windows 剪贴板历史及同步设置影响。云端处理与日志遵循所选服务的政策和账户设置。", "使用与隐私", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(win, "选择工作区\r\n按 Codex 对话标题或目录搜索。鼠标悬停可看完整标题和路径。同一目录有多条当天对话时，先选对话标题。工程文件按目录提取。“推测关联”需单独核对、勾选。无法匹配时显示目录名。点击“排除”可长期跳过私人目录，“已排除”可恢复。\r\n\r\n" + "素材范围\r\n勾选工作区会读取该目录内今天的 Codex 问答和工程文件。也可点标签单独选择来源。未勾选的项目只查本机索引和文件信息。按本机时间筛选消息与文件，修改时间不代表完成时间。方案讨论可单独成稿，不等于实测。导入前请分别检查两类摘录。\r\n\r\n" + "生成与复制\r\nCtrl + Enter 生成，Esc 取消。可直接编辑，按 Alt + 1、2、3 分别复制，也可以打开悬浮复制小窗。\r\n\r\n" + "内容核对\r\n橙色标记的明日计划是 AI 建议，请修改或确认后再复制。将鼠标放在明日计划或协助栏的标题上，可查看相应的原文依据。核对数量、型号、状态和日期后，再由你提交。\r\n\r\n" + "数据和账号\r\n点击生成时，将手写要点、日期和所选摘录交给当前选择的 Codex 或官方 OpenAI API 处理。API 独立计费。不会额外上传目录名和对话标题。请先删除敏感信息。飞书汇报可选，使用独立 Edge 登录。点击确认提交后，三栏正文会写入飞书并提交，网页可能自动存草稿。\r\n\r\n" + "日报模板仅保存在本机，复制全文与导出成稿将按所选模板排版。草稿不会自动保存。保存草稿会在你选择的位置写入明文。复制的内容受 Windows 剪贴板历史及同步设置影响。云端处理与日志遵循所选服务的政策和账户设置。", "使用与隐私", MessageBoxButton.OK, MessageBoxImage.Information);
             };
+            // 保存可恢复的本地草稿。
             Btn("Save").Click += delegate
             {
-                Save();
+                Save(); // 按用户指定位置写入
             };
-            win.PreviewKeyDown += HandleKeys;
+            win.PreviewKeyDown += HandleKeys; // 统一处理生成和复制快捷键
+            // 主窗关闭前保护未保存的编辑。
             win.Closing += (o, e) =>
             {
-                if (closing)
-                    return;
+                if (closing) // 已确认关闭时不重复询问
+                    return; // 继续此前的关闭过程
                 if ((Busy || ((HasText || HasNotes || sources.Any(x => x.ChangedChat || x.ChangedFiles)) && !copied)) && MessageBox.Show(win, Busy ? "关闭将取消生成，未保存的内容会丢失。确认关闭？" : "草稿不会自动保存，确认关闭日报助手？", "确认关闭", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
                 {
-                    e.Cancel = true;
-                    return;
+                    e.Cancel = true; // 保留窗口和当前任务
+                    return; // 不停止计时器
                 }
 
-                closing = true;
-                if (Busy)
-                    running.Cancel();
-                clock.Stop();
-                seconds.Stop();
-                if (Small != null)
-                    Small.Close();
+                closing = true; // 标记进入关闭流程
+                if (Busy) // 还有未完成的生成请求
+                    running.Cancel(); // 取消等待生成结果
+                clock.Stop(); // 停止日期更新
+                seconds.Stop(); // 停止刷新生成用时
+                if (Small != null) // 主窗退出时不留置顶小窗
+                    Small.Close(); // 关闭关联的复制窗口
             };
+            // 界面就绪后直接接受输入。
             win.ContentRendered += delegate
             {
-                notes.Focus();
+                notes.Focus(); // 将光标放到手写要点区
             };
-            clock.Interval = TimeSpan.FromSeconds(15);
+            clock.Interval = TimeSpan.FromSeconds(15); // 每十五秒检查是否跨日
+            // 计时触发时提示核对汇报日期。
             clock.Tick += delegate
             {
-                DateUpdate();
+                DateUpdate(); // 日期改变时保留原稿
             };
-            clock.Start();
-            DateUpdate();
-            seconds.Interval = TimeSpan.FromSeconds(1);
+            clock.Start(); // 启动跨日检查
+            DateUpdate(); // 首次显示不等下一次计时
+            seconds.Interval = TimeSpan.FromSeconds(1); // 生成耗时按秒更新
+            // 只刷新尚在等待的请求。
             seconds.Tick += delegate
             {
-                if (Busy)
-                    Label("RunKey").Text = ((int)(DateTime.Now - started).TotalSeconds).ToString() + " 秒";
+                if (Busy) // 生成结束后保留原按钮提示
+                    Label("RunKey").Text = ((int)(DateTime.Now - started).TotalSeconds).ToString() + " 秒"; // 显示从开始到现在的秒数
             };
-            Sync();
-            if (Layouts.Unreadable)
+            Sync(); // 应用初始草稿和模型状态
+            if (Layouts.Unreadable) // 优先提醒模板读取问题
                 Message("模板文件无法读取，暂用通用三栏。请先备份本机 templates.json。", true);
-            else if (Preferences.Current.InvalidConfig)
+            else if (Preferences.Current.InvalidConfig) // 模型配置错误需本人确认
                 Message("设置无法读取，请在“模型设置”里重新确认后再生成。", true);
-            else if (!Preferences.Current.UseApi && Writer.FindCli() == null)
+            else if (!Preferences.Current.UseApi && Writer.FindCli() == null) // 本机未找到选中的 Codex
                 Message("还没有安装 Codex？点击右上角“模型设置”可选用官方 OpenAI API。", false);
-            else if (Preferences.Current.UseApi && Preferences.Current.KeyMode == KeySource.Session && String.IsNullOrEmpty(Preferences.Current.SessionKey))
+            else if (Preferences.Current.UseApi && Preferences.Current.KeyMode == KeySource.Session && String.IsNullOrEmpty(Preferences.Current.SessionKey)) // 临时密钥不会跨进程保留
                 Message("上次使用了临时密钥。请打开“模型设置”重新输入 API Key。", true);
+        }
+
+        // 打开飞书窗口时冻结当前三栏，允许单独登录，待核对的草稿不能发送。
+        void OpenFeishu(object sender, RoutedEventArgs e)
+        {
+            if (Busy) return; // 生成期间不读取半成品
+            string reason = example ? "示例不能提交，请先清空并填写自己的日报。" : // 虚构内容只能试用
+                Stale ? "要点已改，请先重新生成或沿用原稿。" : // 防止发出旧版本
+                pending ? "请先确认明日计划。" : // AI 推测的计划须由本人核对
+                !HasText ? "请先填写日报草稿。" : ""; // 空稿只允许登录
+            new Feishu(MainWindow, Values(), reason).View.ShowDialog(); // 模态窗口打开期间不允许改稿
         }
 
         void Configure()

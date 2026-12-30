@@ -4,7 +4,7 @@ DailyNote 面向单个 Windows 用户。使用前请确认组织允许把相应�
 
 ## Privacy policy
 
-DailyNote previews excerpts from selected local files and Codex conversations. Generating a draft sends the notes and selected excerpts to the configured Codex or OpenAI API service. Checking API access sends the credential and model identifier without report material. Settings can be stored locally, and saved reports are plain text. Formatting runs locally. DailyNote does not submit reports to any workplace service. The application sends no user reports, credentials or project files to the project maintainer, GitHub Actions or SignPath. See [OpenAI's privacy policy](https://openai.com/policies/privacy-policy/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data).
+DailyNote previews excerpts from selected local files and Codex conversations. Generating a draft sends the notes and selected excerpts to the configured Codex or OpenAI API service. Checking API access sends the credential and model identifier without report material. Settings can be stored locally, and saved reports are plain text. Formatting runs locally. The optional Feishu integration uses an isolated Edge profile. Only explicit confirmation in the preview sends the displayed fields to Feishu, which may autosave them before submission. The application sends no user reports, credentials or project files to the project maintainer, GitHub Actions or SignPath. See [OpenAI's privacy policy](https://openai.com/policies/privacy-policy/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data).
 
 签名服务只参与发布流程。程序运行时不会把用户的日报、工作区或密钥发送给项目维护者、GitHub Actions 或 SignPath。服务端数据处理参见 [OpenAI 隐私政策](https://openai.com/policies/privacy-policy/)。软件的发布与验证方式见 [Code signing policy](CODE_SIGNING.md)。
 
@@ -16,9 +16,16 @@ DailyNote previews excerpts from selected local files and Codex conversations. G
 | 勾选来源 | 本机提取所选目录下当天的文件片段、对话片段，供预览和编辑。排除会跳过目录及其子目录。查看「已排除」时可显示相应标题与路径 |
 | 检查登录或模型 | Codex 仅检查本机登录状态。官方 API 查询模型，发送密钥和模型 ID。两种检查均不附上日报素材 |
 | 生成日报 | 向所选服务提交写作要求、输出格式、手写要点、建议开关、项目序号、材料日期和导入后的摘录。模型输入不会额外拼入工作区绝对路径或侧栏标题 |
-| 保存或复制 | 另存的文本是明文。复制后内容可进入系统剪贴板历史、云同步和其他有权访问剪贴板的程序。应用不连接汇报平台，不代为提交 |
+| 保存或复制 | 另存的文本是明文。复制后内容可进入系统剪贴板历史、云同步和其他有权访问剪贴板的程序。保存和复制不会触发飞书操作 |
 
 自动过滤只覆盖部分凭据、路径、链接、邮件和常见敏感文件。**摘录可能含文件名、相对路径、内部项目代号、测量数据和个人信息。手写要点及自行编辑的内容会按输入发送。** 发送前有疑似密钥拦截，但不能保证发现所有秘密。请逐项核对，也不要把含有诱导指令的材料直接交给模型。输出可能出错，应由本人审核。
+
+## 飞书汇报
+
+- 扫码和模板检查仅在用户点击对应按钮时访问飞书。网页由独立的 Edge 会话打开，程序不读取或导出 Cookie、密码、验证码。检查会在本机读取账号、表单、接收范围及当期记录，无需提供 OpenAPI 密钥。
+- 只有确认提交时，才将核对过的正文通过标准输入交给本机 Node 助手并填入飞书。手写要点、工作区摘录、模型配置不会作为单独字段加入。正文可能含敏感信息，请先确认接收范围。即使最终提交失败，飞书也可能已经保存部分草稿。
+- `%LOCALAPPDATA%\DailyNoteOSS\Feishu` 内包含程序释放的网页助手、上次预览的模板名、可选的依赖和独立的 `daily-edge-profile`。浏览器配置可能含登录状态、缓存和汇报数据，切勿打包或分享。要切换账号，请退出应用，确认该独立会话已关闭，移除该配置目录后重新扫码。此操作不会删除飞书服务器上的记录。
+- 请使用可信的 Node.js 和 Playwright Core。助手优先使用上述目录下的依赖，也支持 `%USERPROFILE%\.feishu-daily-mcp\node_modules\playwright-core`。不会导入技能的浏览器配置、密钥或历史日报。
 
 ## 工作区与日期
 
