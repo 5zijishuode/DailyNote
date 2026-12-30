@@ -4,7 +4,7 @@ DailyNote 面向单个 Windows 用户。使用前请确认组织允许把相应�
 
 ## Privacy policy
 
-DailyNote previews excerpts from selected local files and Codex conversations. Generating a draft sends the notes and selected excerpts to the configured Codex or OpenAI API service. Checking API access sends the credential and model identifier without report material. Settings can be stored locally, and saved reports are plain text. There is no automatic submission to Feishu. The application sends no user reports, credentials or project files to the project maintainer, GitHub Actions or SignPath. See [OpenAI's privacy policy](https://openai.com/policies/privacy-policy/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data).
+DailyNote previews excerpts from selected local files and Codex conversations. Generating a draft sends the notes and selected excerpts to the configured Codex or OpenAI API service. Checking API access sends the credential and model identifier without report material. Settings can be stored locally, and saved reports are plain text. Formatting runs locally. DailyNote does not submit reports to any workplace service. The application sends no user reports, credentials or project files to the project maintainer, GitHub Actions or SignPath. See [OpenAI's privacy policy](https://openai.com/policies/privacy-policy/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data).
 
 签名服务只参与发布流程。程序运行时不会把用户的日报、工作区或密钥发送给项目维护者、GitHub Actions 或 SignPath。服务端数据处理参见 [OpenAI 隐私政策](https://openai.com/policies/privacy-policy/)。软件的发布与验证方式见 [Code signing policy](CODE_SIGNING.md)。
 
@@ -16,7 +16,7 @@ DailyNote previews excerpts from selected local files and Codex conversations. G
 | 勾选来源 | 本机提取所选目录下当天的文件片段、对话片段，供预览和编辑。排除会跳过目录及其子目录。查看「已排除」时可显示相应标题与路径 |
 | 检查登录或模型 | Codex 仅检查本机登录状态。官方 API 查询模型，发送密钥和模型 ID。两种检查均不附上日报素材 |
 | 生成日报 | 向所选服务提交写作要求、输出格式、手写要点、建议开关、项目序号、材料日期和导入后的摘录。模型输入不会额外拼入工作区绝对路径或侧栏标题 |
-| 保存或复制 | 另存的文本是明文。复制后内容可进入系统剪贴板历史、云同步和其他有权访问剪贴板的程序。应用不连接飞书，不代为提交 |
+| 保存或复制 | 另存的文本是明文。复制后内容可进入系统剪贴板历史、云同步和其他有权访问剪贴板的程序。应用不连接汇报平台，不代为提交 |
 
 自动过滤只覆盖部分凭据、路径、链接、邮件和常见敏感文件。**摘录可能含文件名、相对路径、内部项目代号、测量数据和个人信息。手写要点及自行编辑的内容会按输入发送。** 发送前有疑似密钥拦截，但不能保证发现所有秘密。请逐项核对，也不要把含有诱导指令的材料直接交给模型。输出可能出错，应由本人审核。
 
@@ -39,6 +39,7 @@ DailyNote previews excerpts from selected local files and Codex conversations. G
 
 | 文件 | 内容及注意事项 |
 | --- | --- |
+| `templates.json` | 当前所选模板和自定义格式保存在本机，包含手工输入的固定文字。不要把凭据或不适合长期留存的信息写入模板。预览、复制和导出在本地执行，生成请求不附带模板。 |
 | `settings.json` | 生成方式、模型 ID、密钥来源、额外根目录等。额外根目录是明文。只有选择加密保存时才写入密钥密文 |
 | `private-folders-v2.txt` | 本地排除标识和版本头。散列不能保证目录匿名。损坏时会停止扫描 |
 | `private-folders-v2.txt.lock` | 协调多个窗口同时更新排除清单的锁文件 |

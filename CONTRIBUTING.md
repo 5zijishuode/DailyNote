@@ -4,7 +4,7 @@
 
 ## 基本环境
 
-在 Windows 10 或 Windows 11 上使用 .NET Framework 4.8 或兼容更新版，需要 Windows 自带的 WPF 和 `winsqlite3.dll`。编译脚本调用 `Framework64\v4.0.30319\csc.exe`，输出始终为 x64，无需下载 NuGet 包。测试需要可用的 Windows 桌面会话和当前用户的 DPAPI，不依赖飞书、真实工程、API 密钥或已登录的 Codex。
+在 Windows 10 或 Windows 11 上使用 .NET Framework 4.8 或兼容更新版，需要 Windows 自带的 WPF 和 `winsqlite3.dll`。编译脚本调用 `Framework64\v4.0.30319\csc.exe`，输出始终为 x64，无需下载 NuGet 包。测试需要可用的 Windows 桌面会话和当前用户的 DPAPI，不依赖办公平台、真实工程、API 密钥或已登录的 Codex。
 
 ### 快速构建
 
@@ -57,6 +57,7 @@ CI 在 [GitHub 托管的两类运行器](https://docs.github.com/en/actions/refe
 | `src/Preferences.cs`、`Settings.cs`、`Settings.xaml` | 模型设置、DPAPI 与工作区根目录 |
 | `src/OpenAiClient.cs` | 官方 API 请求、模型检查、超时和错误映射 |
 | `src/DraftFiles.cs` | UTF-8 草稿和待确认状态 |
+| `src/Templates.xaml`、`TemplateEditor.cs`、`Layouts.cs` | 模板编辑、字段插入、本机设置、预览和成稿导出 |
 | `tests` | 合成会话库、HTTP 模拟、WPF 交互、回归测试 |
 
 保持与 Windows 自带编译器兼容的 C# 语法。修改资源文件或新增源文件时同步检查项目文件、构建脚本和 `Release.ps1` 的文件清单。测试中请使用隔离目录、虚构内容和模拟响应。改变模型输入时同时核对外发字段、权限、费用提示、取消和失败后原稿是否可恢复。

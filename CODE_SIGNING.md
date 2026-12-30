@@ -1,8 +1,8 @@
 # Code signing policy
 
-**DailyNote v1.0.0 is unsigned.** The Windows workflow supports signing requests, but the project has no active SignPath certificate service yet. Check the release notes and the signature on `DailyNote.exe` for the status of each version.
+**DailyNote v1.0.0 and v1.1.0 are unsigned.** The Windows workflow supports signing requests, but the project has no active SignPath certificate service yet. Check the release notes and the signature on `DailyNote.exe` for the status of each version.
 
-**当前状态**　v1.0.0 免安装版未签名。签名流程已预留，须先获得服务方批准并完成配置。校验值用于检查文件一致性，不能证明发布者身份。
+**当前状态**　v1.0.0 和 v1.1.0 免安装版未签名。签名流程已预留，须先获得服务方批准并完成配置。校验值用于检查文件一致性，不能证明发布者身份。
 
 ## Roles and review
 
@@ -24,7 +24,7 @@ DailyNote currently has one maintainer. The same maintainer performs these roles
 
 ## Privacy policy
 
-See [数据范围和隐私](SECURITY.md) for local storage, exclusions, credentials and network use. DailyNote processes selected project material locally for preview. Generation sends the user's notes and reviewed excerpts through the chosen Codex or OpenAI API service. Model checks may contact the service without sending report material. See the [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data). DailyNote does not submit reports to Feishu. GitHub Actions and SignPath are used for software distribution and do not receive users' reports, workspaces or credentials from the application.
+See [数据范围和隐私](SECURITY.md) for local storage, exclusions, credentials and network use. DailyNote processes selected project material locally for preview. Generation sends the user's notes and reviewed excerpts through the chosen Codex or OpenAI API service. Model checks may contact the service without sending report material. See the [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data). DailyNote does not submit reports to workplace services. GitHub Actions and SignPath are used for software distribution and do not receive users' reports, workspaces or credentials from the application.
 
 ## 如何验证免安装版
 

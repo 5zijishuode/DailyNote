@@ -29,6 +29,7 @@
 *.txt
 !src/writing.txt
 settings.json
+templates.json
 auth.json
 secrets.json
 *private-folders*

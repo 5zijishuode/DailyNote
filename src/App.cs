@@ -27,6 +27,7 @@ namespace DailyNote
     internal class App
     {
         internal Window MainWindow;
+        internal LayoutBook Layouts = LayoutBook.Read(LayoutBook.Location);
         internal Window Small;
         readonly TextBox notes;
         readonly TextBox[] fields = new TextBox[3];
@@ -137,6 +138,7 @@ namespace DailyNote
             root.SizeChanged += delegate
             {
                 bool shortWin = root.ActualHeight < 660;
+                Label("DateText").Visibility = Show(root.ActualWidth >= 850);
                 root.RowDefinitions[0].Height = new GridLength(shortWin ? 58 : 76);
                 root.RowDefinitions[2].Height = new GridLength(shortWin ? 36 : 48);
                 Get<Grid>("Body").Margin = shortWin ? new Thickness(14, 12, 14, 0) : new Thickness(22, 21, 22, 0);
@@ -144,6 +146,8 @@ namespace DailyNote
                 Get<Grid>("ImportBar").Margin = shortWin ? new Thickness(0, 1, 0, 8) : new Thickness(0, 9, 0, 13);
             };
             notes = Get<TextBox>("Notes");
+            Btn("Layouts").Click += delegate { EditLayout(); };
+            Btn("LayoutQuick").Click += delegate { EditLayout(); };
             for (int i = 0; i < 3; i++)
             {
                 int n = i;
@@ -180,7 +184,7 @@ namespace DailyNote
                 if (loading)
                     return;
                 copied = false;
-                if (example && notes.Text.Trim() != Writer.Example.Trim())
+                if (example && notes.Text.Trim() != DemoNotes)
                     example = false;
                 Sync();
                 if (Stale)
@@ -257,11 +261,11 @@ namespace DailyNote
             {
                 pending = false;
                 Sync();
-                Message("计划已确认，可以复制到飞书。", false);
+                Message("计划已确认，可以复制使用了。", false);
             };
             Btn("Info").Click += delegate
             {
-                MessageBox.Show(win, "选择工作区\r\n按 Codex 对话标题或目录搜索。鼠标悬停可看完整标题和路径。同一目录有多条当天对话时，先选对话标题。工程文件按目录提取。“推测关联”需单独核对、勾选。无法匹配时显示目录名。点击“排除”可长期跳过私人目录，“已排除”可恢复。\r\n\r\n" + "素材范围\r\n勾选工作区会读取该目录内今天的 Codex 问答和工程文件。也可点标签单独选择来源。未勾选的项目只查本机索引和文件信息。按本机时间筛选消息与文件，修改时间不代表完成时间。方案讨论可单独成稿，不等于实测。导入前请分别检查两类摘录。\r\n\r\n" + "生成与复制\r\nCtrl + Enter 生成，Esc 取消。可直接编辑，按 Alt + 1、2、3 分别复制，也可以打开悬浮复制小窗。\r\n\r\n" + "内容核对\r\n橙色标记的明日计划是 AI 建议，请修改或确认后再复制。将鼠标放在明日计划或协助栏的标题上，可查看相应的原文依据。核对数量、型号、状态和日期后，再由你在飞书提交。\r\n\r\n" + "数据和账号\r\n点击生成时，将手写要点、日期和所选摘录交给当前选择的 Codex 或官方 OpenAI API 处理。API 独立计费。不会额外上传目录名和对话标题。请先删除敏感信息。无需飞书权限，不截屏或自动提交。\r\n\r\n" + "草稿不会自动保存。另存为文本会在你选择的位置写入明文。复制的内容受 Windows 剪贴板历史及同步设置影响。云端处理与日志遵循所选服务的政策和账户设置。", "使用与隐私", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(win, "选择工作区\r\n按 Codex 对话标题或目录搜索。鼠标悬停可看完整标题和路径。同一目录有多条当天对话时，先选对话标题。工程文件按目录提取。“推测关联”需单独核对、勾选。无法匹配时显示目录名。点击“排除”可长期跳过私人目录，“已排除”可恢复。\r\n\r\n" + "素材范围\r\n勾选工作区会读取该目录内今天的 Codex 问答和工程文件。也可点标签单独选择来源。未勾选的项目只查本机索引和文件信息。按本机时间筛选消息与文件，修改时间不代表完成时间。方案讨论可单独成稿，不等于实测。导入前请分别检查两类摘录。\r\n\r\n" + "生成与复制\r\nCtrl + Enter 生成，Esc 取消。可直接编辑，按 Alt + 1、2、3 分别复制，也可以打开悬浮复制小窗。\r\n\r\n" + "内容核对\r\n橙色标记的明日计划是 AI 建议，请修改或确认后再复制。将鼠标放在明日计划或协助栏的标题上，可查看相应的原文依据。核对数量、型号、状态和日期后，再由你提交。\r\n\r\n" + "数据和账号\r\n点击生成时，将手写要点、日期和所选摘录交给当前选择的 Codex 或官方 OpenAI API 处理。API 独立计费。不会额外上传目录名和对话标题。请先删除敏感信息。无需授权办公平台，不截屏或自动提交。\r\n\r\n" + "日报模板仅保存在本机，复制全文与导出成稿将按所选模板排版。草稿不会自动保存。保存草稿会在你选择的位置写入明文。复制的内容受 Windows 剪贴板历史及同步设置影响。云端处理与日志遵循所选服务的政策和账户设置。", "使用与隐私", MessageBoxButton.OK, MessageBoxImage.Information);
             };
             Btn("Save").Click += delegate
             {
@@ -304,7 +308,9 @@ namespace DailyNote
                     Label("RunKey").Text = ((int)(DateTime.Now - started).TotalSeconds).ToString() + " 秒";
             };
             Sync();
-            if (Preferences.Current.InvalidConfig)
+            if (Layouts.Unreadable)
+                Message("模板文件无法读取，暂用通用三栏。请先备份本机 templates.json。", true);
+            else if (Preferences.Current.InvalidConfig)
                 Message("设置无法读取，请在“模型设置”里重新确认后再生成。", true);
             else if (!Preferences.Current.UseApi && Writer.FindCli() == null)
                 Message("还没有安装 Codex？点击右上角“模型设置”可选用官方 OpenAI API。", false);
@@ -528,13 +534,13 @@ namespace DailyNote
             bool hasProjects = sources.Count != 0;
             bool talks = sources.Any(x => x.HasChat), files = sources.Any(x => x.HasFiles);
             string types = talks ? (files ? "今日对话和工程文件" : "今日对话") : "工程文件";
-            Label("NotesHint").Text = hasProjects ? "已导入" + types + "，可以直接生成。\r\n\r\n也可以补充最终决定、实际验证情况、明天的安排或需要协调的事项。" : "可选择今天的 Codex 对话和工程文件，也可以只写几句要点。\r\n\r\n例如\r\n比较了两种控制方案，尚未上板验证。\r\n明天复测，再决定用哪组参数。";
+            Label("NotesHint").Text = hasProjects ? "已导入" + types + "，可以直接生成。\r\n\r\n也可以补充最终决定、实际验证情况、明天的安排或需要协调的事项。" : "写几句今天的工作、结果和明天的安排。也可以从工作区补充素材。\r\n\r\n例如\r\n已回访 6 位客户，整理了 2 条建议。\r\n明天跟进尚未回复的问题。";
             var intro = Label("InputIntro");
             intro.Visibility = Show(hasProjects);
             intro.Text = String.Join("\n", sources.GroupBy(s => s.DisplayName).Select(g => g.Count() > 1 ? g.Key + "（" + g.Count() + " 个目录）" : g.First().DisplayDetail));
             string selection = String.Join("\n\n", sources.Select(s => s.DisplayDetail + "\n" + s.Root + "  ·  " + (s.HasChat ? "对话 " : "") + (s.HasFiles ? "文件 " : "") + s.Length + " 字符"));
             intro.ToolTip = hasProjects ? TitleTip(selection) : null;
-            Label("InputGuide").Text = hasProjects ? (talks ? (files ? "对话 + 文件" : "仅今日对话") : "仅工程文件") : "按对话标题查找，可多选";
+            Label("InputGuide").Text = hasProjects ? (talks ? (files ? "对话 + 文件" : "仅今日对话") : "仅工程文件") : "可选 · 从本机补充素材";
             Label("ProjectCaption").Text = hasProjects ? "已选 " + sources.Count + " 个工作区" : "选择工作区";
             Btn("Projects").IsEnabled = Btn("DropSources").IsEnabled = !Busy;
             Btn("DropSources").Visibility = Show(hasProjects);
@@ -562,13 +568,11 @@ namespace DailyNote
             Btn("UseDraft").Visibility = Show(Stale && !Busy);
             Label("DocState").Text = Busy ? "正在扩写…" : Stale ? "要点已改" : example ? "示例" : "可直接编辑";
             Label("DocState").Foreground = Color(Stale || example ? "#B56200" : "#63718A");
-            int required = 0;
+            Btn("Layouts").IsEnabled = Btn("LayoutQuick").IsEnabled = !Busy;
             for (int i = 0; i < 3; i++)
             {
                 bool filled = !String.IsNullOrWhiteSpace(fields[i].Text);
                 fields[i].IsReadOnly = Busy;
-                if (i < 2 && filled && !(i == 1 && pending))
-                    required++;
                 Label("Count" + i).Text = filled ? fields[i].Text.Trim().Length + " 字" : "";
                 Label("Hint" + i).Visibility = Show(fields[i].Text.Length == 0);
                 copies[i].IsEnabled = filled && !Busy && !Stale && !(i == 1 && pending);
@@ -579,12 +583,18 @@ namespace DailyNote
             Btn("Confirm").IsEnabled = !Busy;
             Label("PlanLabel").ToolTip = String.IsNullOrWhiteSpace(planQuote) ? null : "原文  " + Limit(planQuote, 125);
             Label("HelpLabel").ToolTip = String.IsNullOrWhiteSpace(helpQuote) ? null : "原文  " + Limit(helpQuote, 125);
-            Label("Check").Text = pending ? "请先确认明日计划" : required == 2 ? "两项必填内容已齐" : "必填项  " + required + " / 2";
-            Label("Check").Foreground = Color(pending ? "#A55700" : required == 2 ? "#16816B" : "#63718A");
+            var active = Layouts.Active;
+            var values = Values();
+            string omitted = active.Missing(values);
+            bool hasOutput = active.HasBody(values);
+            Label("Check").Text = pending ? "请先确认明日计划" : HasText && !hasOutput ? "模板中没有已填正文" : "模板  ·  " + active.Name;
+            Label("Check").ToolTip = omitted == "" ? active.Name : "模板未包含 " + omitted;
+            Label("Check").Foreground = Color(pending || omitted != "" ? "#A55700" : "#315EB0");
             Btn("Pin").IsEnabled = HasText && !Busy && !pending && !Stale;
-            Btn("CopyAll").IsEnabled = HasText && !Busy && !pending && !Stale;
+            Btn("CopyAll").IsEnabled = hasOutput && !Busy && !pending && !Stale;
+            Btn("CopyAll").ToolTip = "使用「" + active.Name + "」复制全文" + (omitted == "" ? "" : "，未包含 " + omitted);
             Btn("Save").IsEnabled = HasText && !Busy && !Stale;
-            Btn("Save").ToolTip = pending ? "保留待确认标记，重新打开后需先核对计划。" : "另存 UTF-8 文本，仅包含日报正文。";
+            Btn("Save").ToolTip = pending ? "保留待确认标记，重新打开后需先核对计划。" : "保存可重新打开的三栏草稿。导出排版后的文本请打开「日报模板」。";
         }
 
         VersionState Snapshot()
@@ -626,16 +636,24 @@ namespace DailyNote
             Sync();
         }
 
+        internal const string DemoNotes = "今天回访了 6 位客户，收集到 2 条关于预约流程的建议。\r\n更新了常见问题清单，还有 1 个退款问题没确认。\r\n明天跟进退款进度，整理预约流程建议。\r\n需要运营同事确认下周的可预约时段。";
         void StartOver(bool sample)
         {
             if (Busy)
                 return;
             if (HasNotes || HasText || sources.Count > 0)
                 previous = Snapshot();
-            Restore(new VersionState { Notes = sample ? Writer.Example : "", Values = new[] { "", "", "" }, Example = sample });
+            Restore(sample ? new VersionState {
+                Notes = DemoNotes, Source = DemoNotes, Example = true,
+                Values = new[] {
+                    "1、完成 6 位客户的回访，收集到 2 条关于预约流程的建议。\r\n2、更新常见问题清单，另有 1 个退款问题待确认。",
+                    "1、跟进退款问题，确认处理进度。\r\n2、整理回访中收集的预约流程建议。",
+                    "请运营同事确认下周的可预约时段。"
+                }
+            } : new VersionState { Notes = "", Values = new[] { "", "", "" } });
             notes.Focus();
             notes.CaretIndex = notes.Text.Length;
-            Message(sample ? "这是虚构示例。点击生成日报，查看三栏效果。" : "已清空。可用“撤回”恢复上一稿。", false);
+            Message(sample ? "已载入离线示例。点击「日报模板」预览成稿，或编辑后复制。" : "已清空。可用“撤回”恢复上一稿。", false);
         }
 
         void Undo()
@@ -743,14 +761,14 @@ namespace DailyNote
             }
         }
 
-        bool Copy(string text, string desc)
+        bool Copy(string text, string desc, bool preserve = false)
         {
             if (String.IsNullOrWhiteSpace(text) || Busy || Stale)
                 return false;
             bool ok = false;
             try
             {
-                ClipboardOutput(text.Trim());
+                ClipboardOutput(preserve ? text : text.Trim());
                 ok = true;
             }
             catch (System.Runtime.InteropServices.ExternalException)
@@ -760,7 +778,7 @@ namespace DailyNote
             {
             }
 
-            string msg = ok ? "已复制" + desc + "，请在飞书对应栏按 Ctrl + V。" : "剪贴板正忙，请稍后重试。";
+            string msg = ok ? "已复制" + desc + "，在目标位置按 Ctrl + V 即可。" : "剪贴板正忙，请稍后重试。";
             Message(msg, !ok);
             if (Small != null)
                 ((TextBlock)Small.FindName("FloatTip")).Text = msg;
@@ -782,18 +800,37 @@ namespace DailyNote
             }
         }
 
-        string Whole()
+        string[] Values()
         {
-            return Draft.All(fields[0].Text, fields[1].Text, fields[2].Text);
+            return fields.Select(x => x.Text).ToArray();
+        }
+
+        void EditLayout()
+        {
+            if (Busy) return;
+            var editor = new TemplateEditor(Layouts, Values(), pending ? "请先确认明日计划，再导出成稿。" :
+                Stale ? "工作要点已修改，请先重新生成或沿用原稿。" : "", DateTime.Today, LayoutBook.Location);
+            editor.CopyText = ClipboardOutput;
+            editor.View.Owner = MainWindow;
+            if (editor.View.ShowDialog() != true) return;
+            Layouts = editor.Book;
+            Sync();
+            Message("已应用「" + Layouts.Selected + "」。复制全文会使用此格式，逐栏复制仍只取正文。", false);
         }
 
         void CopyWhole()
         {
-            if (!pending && Copy(Whole(), "全文"))
+            var layout = Layouts.Active;
+            var values = Values();
+            if (pending || Busy || Stale || !layout.HasBody(values)) return;
+            try
             {
-                copied = true;
-                Message("已复制全文，包含栏目标题。逐栏填写请使用每一栏的复制按钮。", false);
+                if (!Copy(layout.Render(values, DateTime.Today), "全文", true)) return;
+                string omitted = layout.Missing(values);
+                copied = omitted == "";
+                Message("已按「" + layout.Name + "」复制。" + (copied ? "可粘贴到表单、文档或聊天窗口。" : "该模板未包含 " + omitted + "。"), !copied);
             }
+            catch (InvalidDataException ex) { Message(ex.Message, true); }
         }
 
         internal string ExportDraft()
@@ -857,7 +894,7 @@ namespace DailyNote
                 };
             }
 
-            ((TextBlock)wnd.FindName("FloatTip")).Text = example ? "当前为示例，请勿提交。" : "按原表顺序排列，不会自动提交。";
+            ((TextBlock)wnd.FindName("FloatTip")).Text = example ? "当前为示例，请勿提交。" : "逐栏复制正文，不会自动提交。";
             ((Button)wnd.FindName("Return")).Click += delegate
             {
                 wnd.Close();

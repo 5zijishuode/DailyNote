@@ -381,7 +381,8 @@ namespace DailyNote
             Verify(Get<Button>("Copy0").IsEnabled == false, "empty copy disabled");
             Press("Sample");
             var notes = Get<TextBox>("Notes");
-            Verify(notes.Text.Contains("0.5 mm"), "example input");
+            Verify(notes.Text == App.DemoNotes, "example input");
+            TemplateCases();
             var example = Draft.Parse(Fixture, Writer.Example, true);
             Get<TextBox>("Field0").Text = example.Today;
             Get<TextBox>("Field1").Text = example.Tomorrow;
@@ -401,7 +402,7 @@ namespace DailyNote
             Press("Clear");
             Verify(notes.Text == "" && Get<TextBox>("Field0").Text == "", "clear");
             Press("Back");
-            Verify(notes.Text.Contains("0.5 mm") && Get<TextBox>("Field0").Text == example.Today, "undo");
+            Verify(notes.Text == App.DemoNotes && Get<TextBox>("Field0").Text == example.Today, "undo");
             Press("Back");
             Verify(notes.Text == "", "toggle last draft");
             var f = (Window)XamlReader.Parse(Assets.Read("Float.xaml"));
@@ -447,6 +448,7 @@ namespace DailyNote
         static void Full()
         {
             Press("Sample");
+            Get<TextBox>("Notes").Text = Writer.Example;
             Get<RadioButton>("Detail").IsChecked = true;
             Dispatch(ui.Generate());
             for (int n = 0; n < 3; n++)
@@ -467,6 +469,7 @@ namespace DailyNote
             win.ShowInTaskbar = false;
             win.Show();
             Press("Sample");
+            Get<TextBox>("Field2").Text = "";
             Get<TextBox>("Field0").Text = "今日正文";
             Get<TextBox>("Field1").Text = "明日正文";
             string captured = "";
