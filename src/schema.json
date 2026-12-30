@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "today": { "type": "array", "items": { "type":"string" } },
+    "tomorrow": { "type":"array", "items": { "type":"string" } },
+    "support": { "type":"array", "items": { "type":"string" } },
+    "planKind": { "type":"string", "enum":["given","suggested","none"] },
+    "planQuote": {"type":"string"},
+    "helpQuote": {"type":"string"},
+    "detailTip": {"type":"string"}
+  },
+  "required": ["today","tomorrow","support","planKind","planQuote","helpQuote","detailTip"],
+  "additionalProperties": false
+}

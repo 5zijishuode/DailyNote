@@ -1,0 +1,731 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Text.RegularExpressions;
+using Forms = System.Windows.Forms;
+
+namespace DailyNote
+{
+    internal sealed class Picker
+    {
+        internal readonly Window View;
+        internal readonly DateTime Day = DateTime.Today;
+        internal List<Workspace> Projects = new List<Workspace>();
+        internal List<ImportItem> Selected;
+        internal readonly List<string> Added;
+        internal bool PrivacyChanged;
+        internal readonly List<string> NewlyExcluded = new List<string>();
+        readonly PrivateFolders privacy;
+        readonly CancellationTokenSource cancel = new CancellationTokenSource();
+        readonly bool hadItems;
+        // Filled on demand only while explicitly viewing the exclusion list.
+        readonly Dictionary<string, Workspace> excludedLabels = new Dictionary<string, Workspace>(StringComparer.OrdinalIgnoreCase);
+        bool changing, busy, closed, hidden, showChat, onlyDiscussion;
+        internal bool HasEdits
+        {
+            get
+            {
+                return Selected.Any(x => x.ChangedChat || x.ChangedFiles);
+            }
+        }
+
+        ImportItem active;
+        T Get<T>(string id)
+            where T : class
+        {
+            return (T)View.FindName(id);
+        }
+
+        Button Btn(string id)
+        {
+            return Get<Button>(id);
+        }
+
+        TextBlock Label(string id)
+        {
+            return Get<TextBlock>(id);
+        }
+
+        TextBox Text
+        {
+            get
+            {
+                return Get<TextBox>("Excerpt");
+            }
+        }
+
+        internal Picker(Window owner, List<ImportItem> existing, List<string> added, PrivateFolders preferences = null)
+        {
+            View = (Window)XamlReader.Parse(Assets.Read("Picker.xaml"));
+            if (owner != null)
+                View.Owner = owner;
+            privacy = preferences ?? new PrivateFolders();
+            Added = added.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Selected = ImportItem.Clone(existing).Where(x => x.Day.Date == Day && privacy.CanSend(x)).ToList();
+            hadItems = existing.Count != 0;
+            View.Width = Math.Min(View.Width, SystemParameters.WorkArea.Width - 22);
+            View.Height = Math.Min(View.Height, SystemParameters.WorkArea.Height - 20);
+            Label("Today").Text = Day.ToString("yyyy 年 M 月 d 日") + "   ·   本机时间";
+            View.Loaded += async delegate
+            {
+                await Load(false);
+                if (!closed)
+                    Get<TextBox>("Search").Focus();
+            };
+            View.Closing += delegate
+            {
+                closed = true;
+                cancel.Cancel();
+            };
+            Get<TextBox>("Search").TextChanged += delegate
+            {
+                RenderList();
+                Get<ScrollViewer>("Scroll").ScrollToTop();
+            };
+            Btn("ClearSearch").Click += delegate
+            {
+                Get<TextBox>("Search").Clear();
+                Get<TextBox>("Search").Focus();
+            };
+            Btn("ChatOnly").Click += delegate
+            {
+                onlyDiscussion = !onlyDiscussion;
+                RenderList();
+                Get<ScrollViewer>("Scroll").ScrollToTop();
+                Notice(onlyDiscussion ? "仅显示今天有对话活动、未发现文件改动的工作区。筛选不会改变已有勾选。" : "已显示全部来源。点击生成日报时才发送所选摘录。");
+            };
+            Text.TextChanged += delegate
+            {
+                if (!changing && active != null)
+                {
+                    if (showChat)
+                    {
+                        active.Dialogue = Text.Text;
+                        active.ChangedChat = true;
+                        Label("SourceInfo").Text = "今日对话 · 已编辑";
+                    }
+                    else
+                    {
+                        active.Text = Text.Text;
+                        active.ChangedFiles = true;
+                        Label("SourceInfo").Text = "工程文件 · 已编辑";
+                    }
+
+                    Summary();
+                    if (CanImport())
+                        Notice("已保留你的编辑。请在点击生成前核对内容和敏感信息。");
+                }
+            };
+            Btn("ChatTab").Click += delegate
+            {
+                if (active != null && active.HasChat)
+                    Edit(active, true);
+            };
+            Btn("FileTab").Click += delegate
+            {
+                if (active != null && active.HasFiles)
+                    Edit(active, false);
+            };
+            Btn("Hidden").Click += async delegate
+            {
+                await ToggleExcluded();
+            };
+            Btn("None").Click += delegate
+            {
+                Selected.Clear();
+                Edit(null);
+                RenderList();
+            };
+            Btn("Rescan").Click += async delegate
+            {
+                if (HasEdits && MessageBox.Show(View, "刷新会覆盖你在预览里的编辑，已删去的段落可能重新出现。请在导入前重新核对。继续刷新？", "刷新列表", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    return;
+                await Load(true);
+            };
+            Btn("Folder").Click += async delegate
+            {
+                using (var f = new Forms.FolderBrowserDialog
+                {
+                    ShowNewFolderButton = false,
+                    Description = "只选择具体工程文件夹，程序不会改动里面的文件。"
+                })
+                {
+                    if (f.ShowDialog() != Forms.DialogResult.OK)
+                        return;
+                    await AddFolder(f.SelectedPath);
+                }
+            };
+            Btn("Import").Click += delegate
+            {
+                if (busy || !CanImport())
+                    return;
+                if (DateTime.Today != Day)
+                {
+                    Notice("已跨日，请关闭窗口重新选择。", true);
+                    return;
+                }
+
+                View.DialogResult = true;
+            };
+            Btn("Cancel").Click += delegate
+            {
+                View.DialogResult = false;
+            };
+            Summary();
+            Edit(null);
+        }
+
+        internal async Task AddFolder(string selectedPath)
+        {
+            if (busy || closed)
+                return;
+            if (privacy.Broken)
+            {
+                Notice("无法读取排除设置，请先检查本机设置文件。", true);
+                return;
+            }
+            try
+            {
+                string path = Path.GetFullPath(selectedPath).TrimEnd('\\');
+                if (!WorkspaceScanner.AllowedRoot(path))
+                {
+                    Notice("请选择一个具体工程文件夹，不能使用整盘、系统目录或链接目录。", true);
+                    return;
+                }
+                // A manually added folder is normally forgotten on exit. If it is
+                // blocked, reveal its exclusion entry without enabling or reading it.
+                hidden = privacy.Blocked(path);
+                if (hidden)
+                {
+                    var node = new DirectoryInfo(path);
+                    while (node != null && !privacy.Direct(node.FullName))
+                        node = node.Parent;
+                    if (node == null || !WorkspaceScanner.AllowedRoot(node.FullName))
+                    {
+                        Notice("上级目录已排除。请先在原工作区根目录下恢复。", true);
+                        return;
+                    }
+                    path = node.FullName;
+                }
+                Added.RemoveAll(x => Same(path, x));
+                Added.Insert(0, path);
+                onlyDiscussion = false;
+                excludedLabels.Clear();
+                Get<TextBox>("Search").Clear();
+                await Load(false);
+                if (hidden && !closed)
+                    Notice("此目录或其上级已排除。未读取素材，可在这里选择是否恢复。", true);
+            }
+            catch (Exception)
+            {
+                if (!closed)
+                    Notice("无法打开此目录，请检查读取权限和本地路径。", true);
+            }
+        }
+
+        static bool Same(string a, string b)
+        {
+            return String.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool Overlap(string a, string b)
+        {
+            return Same(a, b) || a.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase) || b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        void Notice(string s, bool warn = false)
+        {
+            Label("Notice").Text = s;
+            Label("Notice").Foreground = App.Color(warn ? "#AA5000" : "#596D8C");
+        }
+
+        void SetBusy(bool value)
+        {
+            busy = value;
+            Get<StackPanel>("List").IsEnabled = !busy;
+            Get<TextBox>("Search").IsEnabled = !busy;
+            foreach (var x in new[]
+            {
+                "Folder",
+                "Hidden",
+                "Rescan",
+                "None",
+                "ClearSearch",
+                "ChatOnly"
+            })
+                Btn(x).IsEnabled = !busy;
+            Get<Grid>("Tabs").IsEnabled = !busy;
+            Text.IsReadOnly = busy || active == null;
+            Summary();
+        }
+
+        Workspace DisplayRow(Workspace w)
+        {
+            Workspace data;
+            return hidden && w.Hidden && excludedLabels.TryGetValue(w.Root, out data) ? data : w;
+        }
+
+        async Task LoadExcludedTitles()
+        {
+            excludedLabels.Clear();
+            if (!hidden)
+                return;
+            var names = Projects.Where(w => w.Hidden && privacy.Direct(w.Root)).Select(w => new Workspace { Root = w.Root, Label = w.Label }).ToList();
+            await Task.Run(() => TitleIndex.Attach(names, cancel.Token));
+            if (!closed)
+                foreach (var n in names)
+                    excludedLabels[n.Root] = n;
+        }
+
+        internal async Task ToggleExcluded()
+        {
+            if (busy)
+                return;
+            SetBusy(true);
+            try
+            {
+                hidden = !hidden;
+                onlyDiscussion = false;
+                await LoadExcludedTitles();
+                if (closed)
+                    return;
+                Get<TextBox>("Search").Clear();
+                RenderList();
+                Get<ScrollViewer>("Scroll").ScrollToTop();
+                Notice(hidden ? "仅在此处显示排除项的名称和路径，不读取其工程文件。" : "按目录勾选。对话标题仅在本机显示，不作为日报素材。");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                if (!closed)
+                    SetBusy(false);
+            }
+        }
+
+        internal async Task Load(bool refresh)
+        {
+            if (busy)
+                return;
+            SetBusy(true);
+            Notice(refresh ? "正在刷新已选择的对话和文件…" : "正在匹配本机对话索引和今日文件信息…");
+            try
+            {
+                var found = await Task.Run(() => WorkspaceScanner.Scan(Day, Added, privacy, cancel.Token));
+                if (closed)
+                    return;
+                Projects = found;
+                await LoadExcludedTitles();
+                if (closed)
+                    return;
+                int dropped = Selected.RemoveAll(x => !found.Any(w => Same(w.Root, x.Root) && w.CanRead));
+                foreach (var old in Selected)
+                    old.UpdateDisplay(Projects.First(w => Same(w.Root, old.Root)), old.LocalTitle);
+                if (refresh)
+                {
+                    var updated = new List<ImportItem>();
+                    foreach (var old in Selected.ToArray())
+                    {
+                        Workspace w = Projects.First(x => Same(x.Root, old.Root));
+                        var item = await Task.Run(() => Evidence.ReadSources(w, privacy, cancel.Token, old.HasFiles, old.HasChat, null, old.ChatIds));
+                        item.UpdateDisplay(w, old.LocalTitle);
+                        if (item.HasFiles || item.HasChat)
+                            updated.Add(item);
+                        else
+                            dropped++;
+                        if (closed)
+                            return;
+                    }
+
+                    Selected = updated;
+                }
+
+                Edit(Selected.FirstOrDefault());
+                RenderList();
+                Get<ScrollViewer>("Scroll").ScrollToTop();
+                if (dropped > 0)
+                    Notice("有 " + dropped + " 个工作区已无可用素材，已从选择中移除，请核对。", true);
+                else if (Selected.Any(x => !String.IsNullOrEmpty(x.ReadWarning)))
+                    Notice("部分来源未能读取，请分别核对已选项目的预览和提示。", true);
+                else
+                    Notice(Projects.Any(w => w.HasTitle) ? "勾选后才读取内容。点击生成日报时，所选摘录才会发送给所选服务。" : "未匹配到本机 Codex 对话标题，暂时显示目录名。可稍后刷新。");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception)
+            {
+                if (!closed)
+                {
+                    Edit(Selected.FirstOrDefault());
+                    RenderList();
+                    Notice(privacy.Broken ? "无法读取排除设置，未扫描工作区。" : "部分目录不可用，已保留可用的摘录。请检查路径后刷新。", true);
+                }
+            }
+            finally
+            {
+                if (!closed)
+                    SetBusy(false);
+            }
+        }
+
+        bool CanImport()
+        {
+            return !privacy.Broken && (Selected.Count > 0 || hadItems) && Selected.All(s => s.Ready) && Selected.Sum(s => s.Length) <= 48000;
+        }
+
+        void Summary()
+        {
+            int len = Selected.Sum(s => s.Length);
+            Label("Total").Text = "已选 " + Selected.Count + " 个工作区    ·    共 " + len.ToString("N0") + " 字符";
+            Label("Chars").Text = active == null ? "" : Text.Text.Length.ToString("N0") + " 字符";
+            Btn("Import").Content = Selected.Count > 0 ? "导入 " + Selected.Count + " 个工作区" : hadItems ? "移除所有素材" : "导入所选";
+            Btn("Import").IsEnabled = !busy && CanImport();
+            Btn("None").IsEnabled = !busy && Selected.Count > 0;
+            if (!busy && len > 48000)
+                Notice("摘录合计超过 48,000 字符，请删减或取消部分勾选。", true);
+            else if (!busy && Selected.Any(x => !x.Ready))
+                Notice("有空白摘录，请取消相应来源或补充内容。", true);
+        }
+
+        internal void Edit(ImportItem which, bool chat = true)
+        {
+            changing = true;
+            active = which;
+            showChat = which != null && which.HasChat && (chat || !which.HasFiles);
+            Get<Grid>("Tabs").Visibility = which == null ? Visibility.Collapsed : Visibility.Visible;
+            var chatTab = Btn("ChatTab");
+            var fileTab = Btn("FileTab");
+            chatTab.Visibility = which != null && which.HasChat ? Visibility.Visible : Visibility.Collapsed;
+            fileTab.Visibility = which != null && which.HasFiles ? Visibility.Visible : Visibility.Collapsed;
+            fileTab.Margin = new Thickness(which != null && which.HasChat ? 7 : 0, 0, 0, 0);
+            foreach (Button button in new[]
+            {
+                chatTab,
+                fileTab
+            })
+            {
+                bool selected = (button == chatTab) == showChat;
+                button.Background = App.Color(selected ? "#EAF1FF" : "#FFFFFF");
+                button.BorderBrush = App.Color(selected ? "#B6CCFF" : "#DAE2EF");
+                button.Foreground = App.Color(selected ? "#1954D3" : "#627491");
+            }
+
+            Label("SourceInfo").Text = which == null ? "" : showChat ? (which.ChangedChat ? "今日对话 · 已编辑" : which.ChatInfo) : (which.ChangedFiles ? "工程文件 · 已编辑" : "按今日修改时间筛选");
+            Label("SourceInfo").ToolTip = showChat ? which.ChatInfo : null;
+            bool warning = which != null && !String.IsNullOrEmpty(which.ReadWarning);
+            Label("PreviewTip").Foreground = App.Color(warning ? "#995100" : "#596D8C");
+            Label("PreviewTip").Text = warning ? which.ReadWarning : showChat ? "仅摘录你的发言和正式答复。请删去无关、敏感内容，核对方案是否已实施。" : "可在此删改摘录。只影响本次日报，不会修改原始对话或文件。";
+            Text.Text = which == null ? "" : showChat ? which.Dialogue : which.Text;
+            Text.IsReadOnly = which == null || busy;
+            Text.IsUndoEnabled = false;
+            Text.IsUndoEnabled = true;
+            Text.ScrollToHome();
+            Get<StackPanel>("Empty").Visibility = which == null ? Visibility.Visible : Visibility.Collapsed;
+            Label("Active").Text = which == null ? "勾选后可在这里核对、删减素材" : which.DisplayDetail;
+            Label("Active").ToolTip = which == null ? null : App.TitleTip(which.DisplayDetail + "\n" + which.Root);
+            changing = false;
+            Summary();
+        }
+
+        internal async Task Toggle(Workspace w, bool value)
+        {
+            await SetSources(w, value && w.Files.Count > 0, value && w.Chats.Count > 0, true);
+        }
+
+        internal async Task SetSources(Workspace w, bool files, bool chat, bool openChat, string[] requested = null)
+        {
+            if (busy || w.Hidden || privacy.Blocked(w.Root))
+                return;
+            var current = Selected.FirstOrDefault(x => Same(x.Root, w.Root));
+            if (!files && !chat)
+            {
+                Selected.RemoveAll(x => Same(x.Root, w.Root));
+                Edit(Selected.FirstOrDefault());
+                RenderList();
+                Notice("已取消勾选，该工作区的对话和文件都不会参与生成。");
+                return;
+            }
+
+            if (Selected.Any(x => x != current && Overlap(x.Root, w.Root)))
+            {
+                Notice("已选择此目录或它的上、下级目录。请保留其中一个，避免重复。", true);
+                RenderList();
+                return;
+            }
+
+            if (chat && requested == null && w.Chats.Count > 1 && (current == null || !current.HasChat))
+            {
+                var choose = new ChatChoice(View, w, null);
+                if (choose.View.ShowDialog() != true)
+                {
+                    RenderList();
+                    return;
+                }
+                requested = choose.SelectedIds();
+            }
+            string title = w.MatchingTitle(Get<TextBox>("Search").Text.Trim());
+            SetBusy(true);
+            Notice("正在本机读取所选工作区的" + (files && chat ? "今日对话和工程文件" : chat ? "今日对话" : "工程文件") + "…");
+            try
+            {
+                var item = await Task.Run(() => Evidence.ReadSources(w, privacy, cancel.Token, files, chat, current, requested));
+                if (closed)
+                    return;
+                if (!item.HasFiles && !item.HasChat)
+                {
+                    Notice(String.IsNullOrWhiteSpace(item.ReadWarning) ? "没有可用的当日素材。" : item.ReadWarning, true);
+                    return;
+                }
+
+                item.UpdateDisplay(w, title);
+                if (current == null)
+                    Selected.Add(item);
+                else
+                    Selected[Selected.IndexOf(current)] = item;
+                Edit(item, openChat);
+                Notice(String.IsNullOrEmpty(item.ReadWarning) ? "只导入已勾选的来源。可切换查看、删改对话和文件摘录。" : item.ReadWarning, !String.IsNullOrEmpty(item.ReadWarning));
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception)
+            {
+                if (!closed)
+                    Notice("无法提取所选素材，请刷新后重试。", true);
+            }
+            finally
+            {
+                if (!closed)
+                {
+                    SetBusy(false);
+                    RenderList();
+                }
+            }
+        }
+
+        internal async Task Exclude(Workspace w, bool ask)
+        {
+            if (busy)
+                return;
+            if (ask && !w.Hidden && MessageBox.Show(View, "排除以下工作区及其子目录？\n\n" + w.MatchingTitle(Get<TextBox>("Search").Text.Trim()) + "\n" + w.Root + "\n\n将移除对应目录的摘录，保留工程文件。同一目录下的其他对话也会被排除。", "排除工作区", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+            try
+            {
+                bool externalChange = privacy.Set(w.Root, !w.Hidden);
+                PrivacyChanged = true;
+                if (externalChange)
+                    Selected.Clear();
+                if (!w.Hidden)
+                {
+                    NewlyExcluded.Add(w.Root);
+                    Selected.RemoveAll(x => Overlap(w.Root, x.Root));
+                }
+
+                foreach (var item in Selected)
+                    item.PrivacyStamp = privacy.Stamp;
+                Edit(Selected.FirstOrDefault());
+                await Load(false);
+                Notice(w.Hidden ? "已恢复，回到工作区列表后可自行勾选。" : "已排除该工程。后续扫描会跳过其中的文件。");
+            }
+            catch (Exception)
+            {
+                Notice("无法保存排除设置，请检查本机目录权限。", true);
+            }
+        }
+
+        Button SourceButton(Workspace w, ImportItem selected, bool chat)
+        {
+            bool on = selected != null && (chat ? selected.HasChat : selected.HasFiles);
+            string caption = chat ? "今日对话" : "工程文件";
+            int number = chat ? w.Chats.Count : w.Files.Count;
+            string shown = chat && on && selected.ChatIds != null && number > 1
+                ? selected.ChatIds.Length + "/" + number : number.ToString();
+            var btn = new Button
+            {
+                Content = (on ? "✓  " : "＋ ") + caption + " " + shown,
+                FontSize = 12,
+                Padding = new Thickness(7, 3, 7, 3),
+                Margin = new Thickness(0, 0, 6, 0),
+                Foreground = App.Color(on ? "#2056C5" : "#465D81"),
+                Background = App.Color(on ? "#E3EDFF" : "#FFFFFF"),
+                BorderBrush = App.Color(on ? "#B8CFFA" : "#D7E1F2"),
+                ToolTip = chat ? "按本机今天的时间筛选该目录下的提问和正式答复。数量为有活动的对话候选数。" : "只提取本机今天修改的工程文件。数量为候选文件数。"
+            };
+            System.Windows.Automation.AutomationProperties.SetName(btn, (on ? "移除" : "读取") + caption + " " + w.Label);
+            btn.Click += async delegate
+            {
+                bool files = selected != null && selected.HasFiles, talk = selected != null && selected.HasChat;
+                await SetSources(w, chat ? files : !files, chat ? !talk : talk, chat ? !talk : files);
+            };
+            return btn;
+        }
+
+        internal void RenderList()
+        {
+            var list = Get<StackPanel>("List");
+            list.Children.Clear();
+            string q = Get<TextBox>("Search").Text.Trim();
+            Label("SearchHint").Visibility = q == "" ? Visibility.Visible : Visibility.Collapsed;
+            Btn("ClearSearch").Visibility = Get<TextBox>("Search").Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            Btn("ChatOnly").Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
+            Btn("ChatOnly").Content = onlyDiscussion ? "返回全部" : "只看纯对话";
+            Btn("ChatOnly").Background = App.Color(onlyDiscussion ? "#E8F0FF" : "#F8FAFE");
+            Btn("ChatOnly").BorderBrush = App.Color(onlyDiscussion ? "#99BBFF" : "#DCE3F0");
+            var visible = Projects.Where(w => w.Hidden == hidden && (!hidden || privacy.Direct(w.Root)) && DisplayRow(w).Matches(q) && (!onlyDiscussion || w.Chats.Count > 0 && w.Files.Count == 0)).ToList();
+            Label("Count").Text = (hidden ? "已排除" : "今日工作区") + "  " + visible.Count;
+            Btn("Hidden").Content = hidden ? "返回列表" : "已排除  " + Projects.Count(w => w.Hidden && privacy.Direct(w.Root));
+            if (visible.Count == 0)
+                list.Children.Add(new TextBlock { Text = hidden ? "没有匹配的排除项。" : onlyDiscussion ? "未找到匹配的纯对话工作区。点击“返回全部”可查看其他项目。" : q == "" ? "没找到今天有对话或文件改动的工程。可以添加其他目录。" : "没有匹配的工作区。", TextWrapping = TextWrapping.Wrap, Foreground = App.Color("#63718A"), Margin = new Thickness(6, 15, 6, 0) });
+            foreach (var w in visible)
+            {
+                var row = w;
+                var name = DisplayRow(row);
+                var current = Selected.FirstOrDefault(s => Same(s.Root, w.Root));
+                string title = current != null && current.HasChat && q == "" ? current.DisplayName : name.MatchingTitle(q);
+                bool chosen = current != null, focus = chosen && active == current;
+                var item = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Margin = new Thickness(0, 0, 3, 8),
+                    BorderThickness = new Thickness(1),
+                    BorderBrush = App.Color(focus ? "#7DA5FF" : chosen ? "#C1D4F9" : "#E1E7F1"),
+                    Background = App.Color(chosen ? "#F1F6FF" : "#FCFDFF"),
+                    Padding = new Thickness(10, 10, 6, 10)
+                };
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var box = new CheckBox
+                {
+                    IsChecked = chosen,
+                    IsEnabled = !hidden && row.CanRead,
+                    Visibility = hidden ? Visibility.Collapsed : Visibility.Visible,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(1, 0, 11, 0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = chosen ? "取消整个工作区" : "选取该工作区的所有可用来源"
+                };
+                System.Windows.Automation.AutomationProperties.SetName(box, "选择 " + title + " " + row.Kind + " (" + row.Label + ")");
+                box.Click += async delegate
+                {
+                    await Toggle(row, box.IsChecked == true);
+                };
+                grid.Children.Add(box);
+                var body = new StackPanel
+                {
+                    Background = Brushes.Transparent,
+                    Cursor = hidden ? Cursors.Arrow : Cursors.Hand,
+                    Margin = new Thickness(0, 0, 3, 0),
+                    ToolTip = App.TitleTip(hidden ? title + "\n" + row.Root : row.Tip)
+                };
+                ToolTipService.SetShowDuration(body, 30000);
+                body.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap, LineHeight = 22, MaxHeight = 66, TextTrimming = TextTrimming.CharacterEllipsis });
+                string extra = row.Kind == "FPGA 构建" ? "FPGA 构建  ·  推测关联" : row.Kind;
+                if (row.HasBuild && extra == "")
+                    extra = "主工程  ·  Codex 对话目录";
+                if (row.Titles.Count > 1)
+                    extra = (extra == "" ? "" : extra + "  ·  ") + "同目录另有 " + (row.Titles.Count - 1) + " 条对话";
+                if (!row.HasTitle && !hidden)
+                    extra = "未匹配对话，显示目录名";
+                if (extra != "")
+                    body.Children.Add(new TextBlock { Text = extra, Foreground = App.Color(row.Kind == "FPGA 构建" ? "#975406" : row.HasTitle ? "#2C62CD" : "#697893"), FontSize = 12, Margin = new Thickness(0, 4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                string relative = row.Root;
+                foreach (string r in WorkspaceScanner.Roots())
+                    if (relative.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))
+                    {
+                        relative = r.Substring(0, 2) + "  ·  " + relative.Substring(r.Length + 1).Replace("\\", " / ");
+                        break;
+                    }
+
+                if (relative.Length > 42)
+                    relative = relative.Substring(0, 2) + "  ·  … / " + row.Label;
+                body.Children.Add(new TextBlock { Text = relative + (row.CanRead ? "  ·  " + row.Hint : ""), Foreground = App.Color("#63718A"), FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                if (!row.CanRead)
+                    body.Children.Add(new TextBlock { Text = row.Hint, FontSize = 12, Foreground = App.Color("#536784"), Margin = new Thickness(0, 4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                if (!hidden)
+                    body.MouseLeftButtonUp += async delegate
+                    {
+                        if (current != null)
+                        {
+                            current.UpdateDisplay(row, title);
+                            Edit(current);
+                            RenderList();
+                        }
+                        else if (row.CanRead)
+                            await Toggle(row, true);
+                    };
+                var wrap = new StackPanel();
+                wrap.Children.Add(body);
+                if (row.CanRead && !hidden)
+                {
+                    var buttons = new WrapPanel
+                    {
+                        Margin = new Thickness(0, 7, 0, 0)
+                    };
+                    if (row.Chats.Count > 0 || (current != null && current.HasChat))
+                        buttons.Children.Add(SourceButton(row, current, true));
+                    if (row.Files.Count > 0 || (current != null && current.HasFiles))
+                        buttons.Children.Add(SourceButton(row, current, false));
+                    if (row.Chats.Count > 1 && current != null && current.HasChat)
+                    {
+                        var change = new Button
+                        {
+                            Content = "选对话", FontSize = 12, Padding = new Thickness(7, 3, 7, 3),
+                            ToolTip = "重新选择要纳入日报的对话"
+                        };
+                        change.Click += async delegate
+                        {
+                            var choose = new ChatChoice(View, row, current.ChatIds);
+                            if (choose.View.ShowDialog() != true)
+                                return;
+                            var ids = choose.SelectedIds();
+                            if (current.ChatIds != null && new HashSet<string>(ids).SetEquals(current.ChatIds))
+                                return;
+                            if (current.ChangedChat && MessageBox.Show(View, "重选会替换已编辑的对话摘录，请在导入前重新核对。继续吗？",
+                                "重选对话", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                                return;
+                            await SetSources(row, current.HasFiles, true, true, ids);
+                        };
+                        buttons.Children.Add(change);
+                    }
+                    wrap.Children.Add(buttons);
+                }
+
+                Grid.SetColumn(wrap, 1);
+                grid.Children.Add(wrap);
+                var exclude = new Button
+                {
+                    Content = hidden ? "恢复" : "排除",
+                    FontSize = 12,
+                    Padding = new Thickness(6, 4, 6, 4),
+                    Background = Brushes.Transparent,
+                    BorderBrush = Brushes.Transparent,
+                    Foreground = App.Color(hidden ? "#215BDA" : "#6D7890"),
+                    ToolTip = hidden ? "恢复到候选列表" : "记住为私人目录，以后不扫描"
+                };
+                exclude.Click += async delegate
+                {
+                    await Exclude(row, true);
+                };
+                Grid.SetColumn(exclude, 2);
+                grid.Children.Add(exclude);
+                item.Child = grid;
+                list.Children.Add(item);
+            }
+
+            Summary();
+        }
+    }
+}
