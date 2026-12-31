@@ -85,6 +85,10 @@ namespace DailyNote
             var view = (Window)System.Windows.Markup.XamlReader.Parse(Assets.Read("Feishu.xaml")); // 验证内嵌窗口可加载
             Verify(!((Button)view.FindName("Submit")).IsEnabled && Assets.Read("Feishu.cjs").Length > 0, "Feishu defaults"); // 未核对不能提交
             view.Close(); // 释放本次的离线窗口
+            string folder = Path.GetFullPath("feishu-test"); // 只在离线用例的隔离目录准备驱动
+            string node = Feishu.Driver(folder); // 直接使用内嵌资源，不查全局安装
+            string package = Path.Combine(Path.GetDirectoryName(node), "package"); // 同版本模块与运行时相邻
+            Verify(File.Exists(node) && File.Exists(Path.Combine(package, "index.js")), "Feishu bundled driver"); // 首次解压即可找到两个入口
         }
 
         static void DraftCases()

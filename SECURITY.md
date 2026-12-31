@@ -24,8 +24,8 @@ DailyNote previews excerpts from selected local files and Codex conversations. G
 
 - 扫码和模板检查仅在用户点击对应按钮时访问飞书。网页由独立的 Edge 会话打开，程序不读取或导出 Cookie、密码、验证码。检查会在本机读取账号、表单、接收范围及当期记录，无需提供 OpenAPI 密钥。
 - 只有确认提交时，才将核对过的正文通过标准输入交给本机 Node 助手并填入飞书。手写要点、工作区摘录、模型配置不会作为单独字段加入。正文可能含敏感信息，请先确认接收范围。即使最终提交失败，飞书也可能已经保存部分草稿。
-- `%LOCALAPPDATA%\DailyNoteOSS\Feishu` 内包含程序释放的网页助手、上次预览的模板名、可选的依赖和独立的 `daily-edge-profile`。浏览器配置可能含登录状态、缓存和汇报数据，切勿打包或分享。要切换账号，请退出应用，确认该独立会话已关闭，移除该配置目录后重新扫码。此操作不会删除飞书服务器上的记录。
-- 请使用可信的 Node.js 和 Playwright Core。助手优先使用上述目录下的依赖，也支持 `%USERPROFILE%\.feishu-daily-mcp\node_modules\playwright-core`。不会导入技能的浏览器配置、密钥或历史日报。
+- `%LOCALAPPDATA%\DailyNoteOSS\Feishu` 内包含程序释放的网页助手、上次预览的模板名、内置驱动和独立的 `daily-edge-profile`。浏览器配置可能含登录状态、缓存和汇报数据，切勿打包或分享。要切换账号，请退出应用，确认该独立会话已关闭，移除该配置目录后重新扫码。此操作不会删除飞书服务器上的记录。
+- 首次使用飞书时，程序从自身资源解压配套的 Node.js 和 Playwright Core，后续直接复用。不会从网上下载运行时或读取其他技能的安装目录。请勿用外部文件替换 `driver-1.58.0` 中的程序和脚本。
 
 ## 工作区与日期
 

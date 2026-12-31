@@ -27,13 +27,7 @@
 
 ## 飞书汇报
 
-从源码构建后，可用右上角「飞书汇报」直接提交当天的三栏草稿。此功能需要 Microsoft Edge、Node.js 18 或更新版（`node.exe` 在 PATH 中）和 Playwright Core。编辑、复制、导出、生成日报均不需要这些组件。
-
-若已在默认目录安装 `feishu-daily-report` 技能，可复用其 Playwright Core 依赖。其他用户无需安装技能或 MCP，在 PowerShell 中执行一次以下命令即可安装网页组件。
-
-```powershell
-npm.cmd install --prefix "$env:LOCALAPPDATA\DailyNoteOSS\Feishu" --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
-```
+Windows x64 免安装版已内置 Node.js 和 Playwright Core。解压后打开右上角「飞书汇报」，有 Microsoft Edge 就能扫码。首次使用会将内置组件解压到当前用户目录，无需另装 npm 包、Python 或 MCP。
 
 1. 点击「扫码登录飞书」，在独立的 Edge 窗口内完成登录。扫码最多等待两分钟，关闭该窗口可取消。以后可直接使用保留的会话。
 2. 填好右侧草稿，确认 AI 建议。打开「飞书汇报」，输入飞书「写汇报」中显示的模板全名，点击「读取模板并预览」。模板须包含「今日总结」「明日计划」，可选「需要协调与帮助」。双栏时协助事项并入今日总结。复制模板不影响飞书正文。

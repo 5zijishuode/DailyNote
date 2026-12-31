@@ -8,6 +8,8 @@ if (-not [Environment]::Is64BitOperatingSystem) { throw 'Use a 64-bit Windows in
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $fx 'csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'Missing Windows .NET Framework C# compiler. Install .NET Framework 4.8.' }
+& (Join-Path $PSScriptRoot 'Prepare-Feishu.cmd') # Embed the same checked driver as Build.cmd
+if ($LASTEXITCODE -ne 0) { throw 'Feishu driver preparation failed.' }
 $src = Join-Path $PSScriptRoot 'src'
 $tests = Join-Path $PSScriptRoot 'tests'
 if (-not $Destination) {
@@ -21,6 +23,7 @@ $refs = @('System','System.Core','System.Windows.Forms','System.Xaml','System.We
           'System.Xml','System.Xml.Linq','System.IO.Compression','System.IO.Compression.FileSystem',
           'System.Net.Http','System.Security','WPF\WindowsBase','WPF\PresentationCore','WPF\PresentationFramework')
 $flags = @('/nologo','/codepage:65001','/optimize+','/platform:x64','/warn:4','/warnaserror+',"/out:$Destination")
+$flags += "/resource:$PSScriptRoot\artifacts\FeishuDriver.zip,FeishuDriver.zip" # Pass as one argument even for paths with spaces
 foreach ($assembly in $refs) { $flags += "/reference:$fx\$assembly.dll" }
 Push-Location -LiteralPath $src
 try {

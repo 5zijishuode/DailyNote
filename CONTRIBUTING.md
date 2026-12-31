@@ -6,6 +6,10 @@
 
 在 Windows 10 或 Windows 11 上使用 .NET Framework 4.8 或兼容更新版，需要 Windows 自带的 WPF 和 `winsqlite3.dll`。编译脚本调用 `Framework64\v4.0.30319\csc.exe`，输出始终为 x64，无需下载 NuGet 包。测试需要可用的 Windows 桌面会话和当前用户的 DPAPI，不依赖办公平台、真实工程、API 密钥或已登录的 Codex。
 
+首次构建使用 [微软发布的 Playwright 1.58.0 Windows x64 包](https://pypi.org/project/playwright/1.58.0/#files)。`Prepare-Feishu.cmd` 调用系统 C# 编译器构建 `tools/FeishuDriver.cs`，核对包的 SHA-256，只将 `playwright/driver/` 下的 Node.js、Playwright Core 和随附许可打进程序。无需 Python 或 npm。更新驱动时同步更新下载地址、摘要和 `Feishu.cs` 的缓存目录版本。
+
+构建机从 `files.pythonhosted.org` 下载一次，之后复用 `artifacts/playwright-1.58.0-py3-none-win_amd64.whl`。离线编译可提前把同名原包放在此处。发布脚本使用新的暂存目录，默认需要联网取得依赖。
+
 ### 快速构建
 
 从源码根目录在命令提示符或 PowerShell 执行以下两条命令。PowerShell 脚本受限的电脑也可使用。
@@ -56,6 +60,7 @@ CI 在 [GitHub 托管的两类运行器](https://docs.github.com/en/actions/refe
 | `src/Core.cs`、`writing.txt`、`schema.json` | 生成指令、结构化结果、引用检查和 Codex 子进程 |
 | `src/Preferences.cs`、`Settings.cs`、`Settings.xaml` | 模型设置、DPAPI 与工作区根目录 |
 | `src/OpenAiClient.cs` | 官方 API 请求、模型检查、超时和错误映射 |
+| `src/Feishu.cs`、`Feishu.xaml`、`Feishu.cjs` | 独立 Edge 扫码、预览、核对与提交 |
 | `src/DraftFiles.cs` | UTF-8 草稿和待确认状态 |
 | `src/Templates.xaml`、`TemplateEditor.cs`、`Layouts.cs` | 模板编辑、字段插入、本机设置、预览和成稿导出 |
 | `tests` | 合成会话库、HTTP 模拟、WPF 交互、回归测试 |
