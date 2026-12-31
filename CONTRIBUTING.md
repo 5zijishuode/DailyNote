@@ -83,7 +83,15 @@ Get-FileHash -Path .\DailyNote-*-*.zip -Algorithm SHA256
 
 ## Windows 构建与签名
 
-推送至 `main` 或向其发起 PR 时，[Windows build](https://github.com/5zijishuode/DailyNote/actions/workflows/windows.yml) 在 GitHub 托管的 Windows 上执行 `Release.ps1`。普通构建不调用在线模型或签名服务，不上传测试数据和日志目录。`unsigned-test-*` 是短期验证包，公开下载请使用 [Releases](https://github.com/5zijishuode/DailyNote/releases)。本机构建无需配置 SignPath。
+推送至 `main`、向其发起 PR 或手动运行日常构建时，[Windows build](https://github.com/5zijishuode/DailyNote/actions/workflows/windows.yml) 在 GitHub 托管的 Windows 上执行 `Release.ps1`。普通构建不调用在线模型或签名服务，不上传测试数据和日志目录。`unsigned-test-*` 是短期验证包，公开下载请使用 [Releases](https://github.com/5zijishuode/DailyNote/releases)。本机构建无需配置 SignPath。
+
+### 增减 GitHub Actions 作业
+
+在仓库的「代码 → .github → workflows」中打开对应文件，点击铅笔编辑。
+
+- [windows.yml](https://github.com/5zijishuode/DailyNote/blob/main/.github/workflows/windows.yml) 负责日常构建。`jobs:` 下的 `build:` 和 `win11:` 分别负责 x64 打包测试和 Windows 11 Arm64 兼容性测试。手动签名也会先运行这两项。
+- [windows-sign.yml](https://github.com/5zijishuode/DailyNote/blob/main/.github/workflows/windows-sign.yml) 仅供手动签名。`build:` 调用上述工作流，全部通过后才会执行 `sign:` 和 `package:`。
+- 新作业与 `build:` 同级。删除作业时，检查其他作业的 `needs:`、输出引用和仓库的必需检查。只增减某个作业内的一条命令时，编辑它的 `steps:` 列表。
 
 ### 维护者首次配置
 
@@ -100,7 +108,7 @@ Get-FileHash -Path .\DailyNote-*-*.zip -Algorithm SHA256
 ### 发起签名
 
 1. 将 `Release.ps1`、程序集版本及发布说明同步至新版本。审查提交、构建脚本、签名策略和待发文件，确认主分支构建通过。签名状态以实际结果为准。
-2. 通过 Actions → Windows build → Run workflow 选择 `main`。`sign_version` 留空只进行离线验证，填写与源码一致且尚未创建标签的版本号（如 `1.0.1`）才会请求签名。工作流只读取仓库，不创建标签或发布 Release。
+2. 通过 Actions → [Windows signing](https://github.com/5zijishuode/DailyNote/actions/workflows/windows-sign.yml) → Run workflow 选择 `main`。在 `sign_version` 中填写与源码一致、尚未创建标签的版本号（格式为 `X.Y.Z`，不带 `v`）。这次运行会重新构建和测试，再提交同一次运行生成的程序。工作流只读取仓库，不创建标签或发布 Release。
 3. 在 SignPath 核对仓库、提交、工作流、文件和版本，确认后手动批准。工作流最多等待一小时。认证失败或超时应先核对原请求，不能用未签名包替换签名版本。
 4. 验签任务使用 `-SignedExecutable` 接收返回的文件，不重新编译。只有通过验证才会生成 `signed-review-*`。下载后解压，核对程序签名、两个 ZIP 的 SHA-256 和源码版本，再手动发布。发布说明注明本版本签名状态，并提供标题为 [Code signing policy](CODE_SIGNING.md) 的有效链接。
 
