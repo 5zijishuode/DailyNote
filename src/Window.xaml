@@ -102,6 +102,7 @@
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
      <TextBlock x:Name="DateText" FontSize="14" Foreground="#465675" VerticalAlignment="Center"/>
      <Border Background="#E0E6F0" Height="15" Width="1" Margin="15,0"/>
+     <Button x:Name="Feishu" Content="飞书汇报" Background="#EBF1FF" Padding="13,9" Margin="0,0,10,0" ToolTip="扫码登录飞书，核对分栏正文后提交今日日报"/>
      <Button x:Name="Layouts" Background="#EBF1FF" Padding="13,9" Margin="0,0,10,0" ToolTip="选择固定格式、自定义模板和预览成稿"><StackPanel Orientation="Horizontal"><Path Data="M1,1 H16 V16 H1 Z M1,6 H16 M6,6 V16" Stroke="#235AD9" StrokeThickness="1.45" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="日报模板" FontWeight="SemiBold"/></StackPanel></Button>
      <Button x:Name="Settings" Background="White" BorderBrush="#DCE4F3" Padding="12,8" ToolTip="配置 Codex 登录、官方 OpenAI API 和额外工作区">
       <StackPanel Orientation="Horizontal">

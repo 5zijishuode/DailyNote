@@ -20,6 +20,7 @@ $source = $common + @(
     'Build.cmd', 'Build.ps1', 'Test.ps1', 'Test-Windows.ps1', 'Release.ps1',
     'DailyNote.csproj', 'src/app.manifest', 'src/App.cs', 'src/AssemblyInfo.cs',
     'src/ChatChoice.cs', 'src/ChatChoice.xaml', 'src/Conversation.cs', 'src/Core.cs', 'src/DailyNote.ico', 'src/DraftFiles.cs',
+    'src/Feishu.cs', 'src/Feishu.xaml', 'src/Feishu.cjs',
     'src/Evidence.cs', 'src/Float.xaml', 'src/OpenAiClient.cs', 'src/Picker.cs',
     'src/Picker.xaml', 'src/Preferences.cs', 'src/schema.json', 'src/Settings.cs',
     'src/Settings.xaml', 'src/TitleIndex.cs', 'src/Window.xaml', 'src/Templates.xaml', 'src/Layouts.cs', 'src/TemplateEditor.cs', 'src/Workspaces.cs',
