@@ -12,7 +12,7 @@ pushd "%~dp0src" || exit /b 1
 if not exist "..\artifacts" mkdir "..\artifacts"
 set "COMMON=/nologo /platform:x64 /codepage:65001 /warn:4 /warnaserror+ /optimize+ /win32icon:DailyNote.ico /win32manifest:app.manifest"
 set "REFS=/r:System.dll,System.Core.dll,System.Windows.Forms.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Xml.dll,System.Xml.Linq.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll,System.Net.Http.dll,System.Security.dll,WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll"
-set "ASSETS=/res:..\artifacts\FeishuDriver.zip,FeishuDriver.zip /res:Feishu.xaml,Feishu.xaml /res:Feishu.cjs,Feishu.cjs /res:Window.xaml,Window.xaml /res:Templates.xaml,Templates.xaml /res:Picker.xaml,Picker.xaml /res:ChatChoice.xaml,ChatChoice.xaml /res:Float.xaml,Float.xaml /res:Settings.xaml,Settings.xaml /res:writing.txt,writing.txt /res:schema.json,schema.json"
+set "ASSETS=/res:..\artifacts\FeishuDriver.zip,FeishuDriver.zip /res:Feishu.xaml,Feishu.xaml /res:Feishu.cjs,Feishu.cjs /res:Window.xaml,Window.xaml /res:Controls.xaml,Controls.xaml /res:Templates.xaml,Templates.xaml /res:Picker.xaml,Picker.xaml /res:ChatChoice.xaml,ChatChoice.xaml /res:Float.xaml,Float.xaml /res:Settings.xaml,Settings.xaml /res:writing.txt,writing.txt /res:schema.json,schema.json"
 if /I "%~1"=="test" goto check
 "%FX%\csc.exe" %COMMON% /lib:"%FX%\WPF" %REFS% %ASSETS% /target:winexe /out:"..\artifacts\DailyNote.exe" *.cs
 if errorlevel 1 goto fail

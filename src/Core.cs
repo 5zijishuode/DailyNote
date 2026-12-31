@@ -14,6 +14,20 @@ namespace DailyNote
 {
     internal static class Assets
     {
+        // Parse only the XAML shipped in this assembly. Each window owns its resource tree.
+        internal static System.Windows.Window CreateWindow(string markup)
+        {
+            var window = (System.Windows.Window)System.Windows.Markup.XamlReader.Parse(markup);
+            ApplyTheme(window);
+            return window;
+        }
+
+        internal static void ApplyTheme(System.Windows.Window window)
+        {
+            var controls = (System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Parse(Read("Controls.xaml"));
+            window.Resources.MergedDictionaries.Add(controls);
+        }
+
         internal static string Read(string name)
         {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
@@ -57,7 +71,7 @@ namespace DailyNote
 
         // A model can quote the tail of a negative statement ("不需要" -> "需要").
         // Check the surrounding clause as well, and require more than a label.
-        static bool Cited(string source, string quote, bool plan)
+        static bool Cited(string source, string quote, bool plan, bool weekly = false)
         {
             string text = Regex.Replace(source ?? "", @"[^\S\r\n]", "");
             string value = Regex.Replace(quote ?? "", @"[^\S\r\n]", "");
@@ -76,7 +90,7 @@ namespace DailyNote
             string context = text.Substring(before, after - before);
             if (plan)
             {
-                const string marker = @"明天|明日|次日|明早|明晚|下一工作日|下个工作日|明上午|明下午|tomorrow";
+                string marker = weekly ? @"下周|下星期|下一周|下个星期|下礼拜|nextweek" : @"明天|明日|次日|明早|明晚|下一工作日|下个工作日|明上午|明下午|tomorrow";
                 string action = Regex.Replace(value, marker + "|计划|安排", "", RegexOptions.IgnoreCase);
                 return Regex.IsMatch(value, marker, RegexOptions.IgnoreCase) && action.Count(Char.IsLetterOrDigit) >= 2
                     && !Regex.IsMatch(context, @"不安排|没有(?:明确)?(?:计划|安排)|暂无(?:计划|安排)|取消|已撤回|尚未决定|待定|不确定|未确定|暂不|不再|不打算|不准备|不计划|[?？]");
@@ -90,7 +104,7 @@ namespace DailyNote
             return new HashSet<string>(Regex.Matches(value ?? "", @"\d+(?:\.\d+)?").Cast<Match>().Select(x => x.Value));
         }
 
-        internal static Draft Parse(string output, string notes, bool suggestions, string projectText = "")
+        internal static Draft Parse(string output, string notes, bool suggestions, string projectText = "", bool weekly = false)
         {
             if (String.IsNullOrWhiteSpace(output) || output.Length > 100000)
                 throw new InvalidDataException("返回内容为空或过长，已保留原稿。");
@@ -106,15 +120,15 @@ namespace DailyNote
             if (r == null || r.today == null || r.tomorrow == null || r.support == null ||
                 r.today.Concat(r.tomorrow).Concat(r.support).Any(x => x == null || x.Length > 24000) ||
                 !(new[] { "given", "suggested", "none" }).Contains(r.planKind))
-                throw new InvalidDataException("返回的日报格式不完整。请再试一次，原稿已保留。");
+                throw new InvalidDataException("返回的报告格式不完整。请再试一次，原稿已保留。");
             var d = new Draft
             {
                 Today = Display(r.today),
                 Tip = Clean(r.detailTip)
             };
             var warns = new List<string>();
-            bool given = r.planKind == "given" && Cited(notes, r.planQuote, true);
-            bool noPlan = Regex.IsMatch(Compact(notes), @"(?:明天|明日|下一工作日)(?:暂时|目前|还)?(?:(?:没有|暂无|无)(?:明确)?(?:工作)?(?:安排|计划)|不安排工作|休假|请假)");
+            bool given = r.planKind == "given" && Cited(notes, r.planQuote, true, weekly);
+            bool noPlan = Regex.IsMatch(Compact(notes), (weekly ? @"(?:下周|下星期|下一周|下个星期|下礼拜)" : @"(?:明天|明日|下一工作日)") + @"(?:暂时|目前|还)?(?:(?:没有|暂无|无)(?:明确)?(?:工作)?(?:安排|计划)|不安排工作|休假|请假)");
             if (given || suggestions && !noPlan && r.planKind != "none")
             {
                 d.Tomorrow = Display(r.tomorrow);
@@ -151,9 +165,9 @@ namespace DailyNote
             if (d.Today == "" && d.Tomorrow == "" && d.Support == "")
                 throw new InvalidDataException("没有提取到工作内容。请补充做了什么，或下一步打算做什么。");
             if (d.Today == "")
-                warns.Add("请补充今日总结");
+                warns.Add(weekly ? "请补充本周总结" : "请补充今日总结");
             if (d.Tomorrow == "")
-                warns.Add("请补充明日计划");
+                warns.Add(weekly ? "请补充下周计划" : "请补充明日计划");
             d.Warning = String.Join("，", warns);
             return d;
         }
@@ -196,26 +210,47 @@ namespace DailyNote
         static readonly string[] Styles =
         {
             "精简。把相关工作合并成简短的要点，去掉重复背景，保留重要的条件和结论。",
-            "自然。按事项组织，用朴素的工程语言写清操作、当前进度和已有结果，读起来像本人写的日报。",
+            "自然。按事项组织，用朴素的工程语言写清操作、当前进度和已有结果，读起来像本人写的{报告}。",
             "详细。对照原文把每个事项的对象、采取的动作、发现和待确认事项写清楚。可把口语省略的主语或对象补齐，保留条件和过程细节。不能用假设、臆测或套话扩充篇幅。"
         };
-        internal static string Guidance(int style, List<ImportItem> items)
+        internal static string Guidance(int style, List<ImportItem> items, Period period = null)
         {
             var workspace = (items ?? new List<ImportItem>()).ToArray();
-            string mode = workspace.Length == 0 ? "本次只有个人笔记，按笔记写。" : "本次包含所选工作区的当日素材。" + (workspace.All(x => !x.HasFiles) ? "本次只有讨论记录与可能的手写要点。把方案论证作为工作本身，清楚写出可选路径、取舍、结论边界和待验证项。" : "") + (style == 2 ? "使用详细工作日报模式。信息充分时，今日总结按工作事项分成 5 至 9 项，约 800 至 1500 个汉字，内容更丰富时可以写得更长。每项以简洁的工作对象或动作开头，随后写方法、讨论依据、可复核的数据、结果解释、当前限制。每项可写三至五句。先讲关键进展，再写分项依据。尤其保留负面结果、未通过的目标和下一步依赖。技术细节多时宁可分条，不压成三句。不够时按事实写，不凑篇幅。" : "按用户选择的精简或自然程度写，不必覆盖所有次要细节。");
-            return Assets.Read("writing.txt") + "\n写作风格采用" + Styles[style] + "\n" + mode;
+            string mode = workspace.Length == 0 ? "本次只有个人笔记，按笔记写。" : "本次包含所选工作区的区间素材。" + (workspace.All(x => !x.HasFiles) ? "本次只有讨论记录与可能的手写要点。把方案论证作为工作本身，清楚写出可选路径、取舍、结论边界和待验证项。" : "") + (style == 2 ? "使用详细工作{报告}模式。信息充分时，{总结}按工作事项分成 5 至 9 项，约 800 至 1500 个汉字，内容更丰富时可以写得更长。每项以简洁的工作对象或动作开头，随后写方法、讨论依据、可复核的数据、结果解释、当前限制。每项可写三至五句。先讲关键进展，再写分项依据。尤其保留负面结果、未通过的目标和下一步依赖。技术细节多时宁可分条，不压成三句。不够时按事实写，不凑篇幅。" : "按用户选择的精简或自然程度写，不必覆盖所有次要细节。");
+            var range = period ?? Period.Default(false);
+            string rules = (Assets.Read("writing.txt") + "\n写作风格采用" + Styles[style] + "\n" + mode)
+                .Replace("{报告}", range.Kind).Replace("{总结}", range.Names[0])
+                .Replace("{计划}", range.Names[1]).Replace("{下期}", range.Weekly ? "下周" : "明天");
+            if (range.Weekly)
+            {
+                // Keep the response schema stable for both providers.
+                return rules + "\n工作周报的统计区间为 " + range.Range +
+                    "（含首尾）。today 汇总整个区间，按项目归并跨日进展，写清起点、关键变化、最新结论和未解决风险。" +
+                    "不要逐天拼接日报，不要重复累计滚动统计。缺记录的日期不补写。tomorrow 只写下周安排，历史对话的明天不等于下周。";
+            }
+            return rules +
+                "\n日报对应 " + Period.Iso(range.Last) + "，取材范围 " + range.Range +
+                "。早于日报日期的记录只用于背景与进展对比，不能计为当日成果。";
         }
 
-        internal static string Payload(string notes, bool suggest, List<ImportItem> items)
+        internal static string Payload(string notes, bool suggest, List<ImportItem> items, Period period = null)
         {
             // Only reviewed content and an opaque project number cross the boundary.
-            var data = (items ?? new List<ImportItem>()).Select((x, i) => new { workspace = "项目 " + (i + 1), date = x.Day.ToString("yyyy-MM-dd"), discussion = x.Dialogue ?? "", fileExcerpt = x.Text ?? "" }).ToArray();
-            return new JavaScriptSerializer().Serialize(new { notes = notes.Trim(), allowSuggestion = suggest, projects = data });
+            var data = ImportItem.Projects(items ?? new List<ImportItem>()).Select((group, i) => new
+            {
+                workspace = "项目 " + (i + 1),
+                date = Period.Iso(group.First().Day),
+                startDate = Period.Iso(group.First().Start),
+                discussion = String.Join("\n\n", group.Where(x => x.HasChat).Select(x => x.Dialogue)),
+                fileExcerpt = String.Join("\n\n", group.Where(x => x.HasFiles && !x.MergedOnly)
+                    .OrderBy(x => x.ParentRoot != null).Select(x => x.Text))
+            }).ToArray();
+            return new JavaScriptSerializer().Serialize(new { reportType = (period ?? Period.Default(false)).Kind, notes = notes.Trim(), allowSuggestion = suggest, projects = data });
         }
 
-        internal static string Prompt(string notes, int style, bool suggest, List<ImportItem> items = null)
+        internal static string Prompt(string notes, int style, bool suggest, List<ImportItem> items = null, Period period = null)
         {
-            return Guidance(style, items) + "\n工作记录如下\n" + Payload(notes, suggest, items);
+            return Guidance(style, items, period) + "\n工作记录如下\n" + Payload(notes, suggest, items, period);
         }
 
         internal static string FindCli()
@@ -345,7 +380,7 @@ namespace DailyNote
             return new InvalidDataException("Codex 未能完成扩写。请检查网络和登录状态后重试，原稿已保留。");
         }
 
-        internal static async Task<Draft> Run(string notes, int style, bool allowSuggestion, CancellationToken cancel, List<ImportItem> items = null)
+        internal static async Task<Draft> Run(string notes, int style, bool allowSuggestion, CancellationToken cancel, List<ImportItem> items = null, Period period = null)
         {
             items = ImportItem.Clone(items);
             if (String.IsNullOrWhiteSpace(notes) && items.Count == 0)
@@ -354,8 +389,9 @@ namespace DailyNote
                 throw new InvalidDataException("有空白素材，请补充或取消这一项。");
             if (items.Sum(s => s.Length) > 48000)
                 throw new InvalidDataException("所选素材超过 48,000 字符，请删减后再试。");
-            if (items.Any(x => x.Day != DateTime.Today))
-                throw new InvalidDataException("工作区摘录已跨日，请重新选择当天工作区。");
+            period = period ?? Period.Default(false);
+            if (!period.Current || items.Any(x => !period.Matches(x)))
+                throw new InvalidDataException("素材日期已过期或不一致，请在工作区重新选择近 7 天内的日期。");
             if (items.Count > 0)
             {
                 var privacy = new PrivateFolders();
@@ -372,9 +408,9 @@ namespace DailyNote
                 throw new InvalidDataException("设置文件无法读取。请在模型设置中重新确认后再生成。");
             if (profile.UseApi)
             {
-                var answer = await OpenAiClient.Shared.Generate(profile, Guidance(style, items), Payload(notes, allowSuggestion, items), cancel);
+                var answer = await OpenAiClient.Shared.Generate(profile, Guidance(style, items, period), Payload(notes, allowSuggestion, items, period), cancel);
                 cancel.ThrowIfCancellationRequested();
-                return Draft.Parse(answer, notes, allowSuggestion, String.Join("\n", items.Select(x => (x.Text ?? "") + "\n" + (x.Dialogue ?? ""))));
+                return Draft.Parse(answer, notes, allowSuggestion, String.Join("\n", items.Select(x => (x.Text ?? "") + "\n" + (x.Dialogue ?? ""))), period.Weekly);
             }
 
             string cli = FindCli();
@@ -402,7 +438,7 @@ namespace DailyNote
                         {
                             Task<string> stdout = p.StandardOutput.ReadToEndAsync();
                             Task<string> stderr = p.StandardError.ReadToEndAsync();
-                            byte[] input = new UTF8Encoding(false).GetBytes(Prompt(notes, style, allowSuggestion, items) + "\n");
+                            byte[] input = new UTF8Encoding(false).GetBytes(Prompt(notes, style, allowSuggestion, items, period) + "\n");
                             await p.StandardInput.BaseStream.WriteAsync(input, 0, input.Length).ConfigureAwait(false);
                             p.StandardInput.Close();
                             await Task.Run(() => p.WaitForExit()).ConfigureAwait(false);
@@ -411,7 +447,7 @@ namespace DailyNote
                             limit.Token.ThrowIfCancellationRequested();
                             if (p.ExitCode != 0 || String.IsNullOrWhiteSpace(result))
                                 throw Explain(err);
-                            return Draft.Parse(result, notes, allowSuggestion, String.Join("\n", items.Select(x => (x.Text ?? "") + "\n" + (x.Dialogue ?? ""))));
+                            return Draft.Parse(result, notes, allowSuggestion, String.Join("\n", items.Select(x => (x.Text ?? "") + "\n" + (x.Dialogue ?? ""))), period.Weekly);
                         }
                         catch
                         {

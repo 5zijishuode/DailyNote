@@ -5,6 +5,7 @@
   Foreground="#192740" Background="#F4F7FC" UseLayoutRounding="True">
   <Window.Resources>
     <Style TargetType="Button">
+      <Setter Property="Template" Value="{DynamicResource ActionSurface}"/>
       <Setter Property="Padding" Value="14,8"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Foreground" Value="#245AE8"/>
@@ -32,10 +33,10 @@
     </DockPanel>
     <TextBlock Grid.Row="2" x:Name="Target" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,10"/>
     <TextBox Grid.Row="3" x:Name="Body" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-      Padding="14" BorderBrush="#DCE4F3" Foreground="#192740" TextBlock.LineHeight="23"/>
+      Padding="14" Background="White" BorderBrush="#DCE4F3" Foreground="#192740" TextBlock.LineHeight="23"/>
     <TextBlock Grid.Row="4" x:Name="Status" TextWrapping="Wrap" Foreground="#495F83" Margin="0,12"/>
     <DockPanel Grid.Row="5">
-      <Button DockPanel.Dock="Right" x:Name="Submit" Content="确认并一键提交" Background="#205BD6" Foreground="White" FontWeight="SemiBold" Margin="16,0,0,0" IsEnabled="False"/>
+      <Button DockPanel.Dock="Right" x:Name="Submit" Content="确认并一键提交" BorderBrush="#235BD7" Background="#235BD7" Foreground="White" FontWeight="SemiBold" Margin="16,0,0,0" IsEnabled="False"/>
       <Button DockPanel.Dock="Right" Content="关闭" IsCancel="True" Margin="12,0,0,0"/>
       <TextBlock VerticalAlignment="Center" Text="确认后将填写并提交飞书表单，飞书可能自动保存草稿。" Foreground="#63718A" FontSize="12" TextWrapping="Wrap"/>
     </DockPanel>

@@ -1,10 +1,11 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using Forms = System.Windows.Forms;
 
 namespace DailyNote
@@ -15,7 +16,8 @@ namespace DailyNote
         readonly Provider original;
         readonly PasswordBox secret;
         readonly ComboBox source;
-        readonly TextBox model, root;
+        readonly TextBox model;
+        readonly List<string> roots;
         readonly RadioButton api;
         CancellationTokenSource pending;
         bool closed;
@@ -37,7 +39,7 @@ namespace DailyNote
 
         internal Settings(Window owner, Provider current)
         {
-            View = (Window)XamlReader.Parse(Assets.Read("Settings.xaml"));
+            View = Assets.CreateWindow(Assets.Read("Settings.xaml"));
             if (owner != null)
                 View.Owner = owner;
             View.Height = Math.Min(View.Height, SystemParameters.WorkArea.Height - 12);
@@ -46,8 +48,8 @@ namespace DailyNote
             api = Find<RadioButton>("ApiMode");
             model = Find<TextBox>("Model");
             model.Text = original.Model;
-            root = Find<TextBox>("RootPath");
-            root.Text = original.WorkspaceRoot;
+            roots = new List<string>(original.WorkspaceRoots);
+            PaintRoots();
             source = Find<ComboBox>("KeyMode");
             source.SelectedIndex = (int)original.KeyMode;
             secret = Find<PasswordBox>("Secret");
@@ -74,10 +76,6 @@ namespace DailyNote
             {
                 Label("KeyHint").Visibility = secret.SecurePassword.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
             };
-            Btn("ResetRoot").Click += delegate
-            {
-                root.Clear();
-            };
             Btn("ChooseRoot").Click += delegate
             {
                 using (var dlg = new Forms.FolderBrowserDialog
@@ -88,8 +86,16 @@ namespace DailyNote
                 {
                     if (dlg.ShowDialog() != Forms.DialogResult.OK)
                         return;
-                    if (Preferences.ValidRoot(dlg.SelectedPath))
-                        root.Text = dlg.SelectedPath;
+                    var path = dlg.SelectedPath.TrimEnd('\\');
+                    if (WorkspaceScanner.DefaultRoots
+                        .Concat(roots).Contains(path, StringComparer.OrdinalIgnoreCase))
+                        Notice("该目录已在扫描范围中。", false);
+                    else if (Preferences.ValidRoot(path))
+                    {
+                        roots.Add(path);
+                        PaintRoots();
+                        Notice("已添加目录，保存设置后生效。", false);
+                    }
                     else
                         Notice("请选择本地项目目录，不要选择整盘、用户主目录、桌面、下载目录或链接。", true);
                 }
@@ -174,12 +180,43 @@ namespace DailyNote
             Notice(original.InvalidConfig ? "原有配置无法读取。请核对设置并保存，软件不会自动切换账户。" : "不会自动切换生成方式。检查功能不会发送要点或工作区素材。", original.InvalidConfig);
         }
 
+        void PaintRoots()
+        {
+            var panel = Find<StackPanel>("RootsList");
+            panel.Children.Clear();
+            Btn("ChooseRoot").IsEnabled = roots.Count < Preferences.RootLimit;
+            foreach (string path in roots)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
+                var remove = new Button { Content = "移除", FontSize = 12, Padding = new Thickness(10, 4, 10, 4),
+                    ToolTip = "仅从扫描列表移除，不删除文件" };
+                System.Windows.Automation.AutomationProperties.SetName(remove, "移除 " + path);
+                remove.Click += delegate
+                {
+                    roots.Remove(path);
+                    PaintRoots();
+                    Notice("已移除额外目录，保存后生效。Codex 索引中的工程仍可自动显示。", false);
+                };
+                DockPanel.SetDock(remove, Dock.Right);
+                row.Children.Add(remove);
+                string shown = path;
+                if (path.Length > 50)
+                {
+                    int split = path.IndexOf('\\', path.Length - 44);
+                    shown = path.Substring(0, 3) + "…" + path.Substring(split < 0 ? path.Length - 44 : split);
+                }
+                row.Children.Add(new TextBlock { Text = shown, ToolTip = path, TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Margin = new Thickness(0, 0, 10, 0) });
+                panel.Children.Add(row);
+            }
+        }
+
         internal Provider Candidate()
         {
             var p = new Provider
             {
                 UseApi = api.IsChecked == true,
-                WorkspaceRoot = root.Text.Trim()
+                WorkspaceRoots = roots.ToArray()
             };
             if (!p.UseApi)
                 return p;

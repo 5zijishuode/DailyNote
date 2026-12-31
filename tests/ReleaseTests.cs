@@ -82,7 +82,7 @@ namespace DailyNote
             var two = Feishu.MapFields(draft, 2); // 飞书表单少一栏时合并协助事项
             Verify(two.SequenceEqual(new[] { "核对样件\r\n\r\n需要协调与帮助\r\n需要图纸", "整理结果" }), "Feishu two fields"); // 计划不重复
             Verify(Feishu.MapFields(draft, 3).SequenceEqual(new[] { "核对样件", "整理结果", "需要图纸" }), "Feishu three fields"); // 切回三栏原稿不变
-            var view = (Window)System.Windows.Markup.XamlReader.Parse(Assets.Read("Feishu.xaml")); // 验证内嵌窗口可加载
+            var view = Assets.CreateWindow(Assets.Read("Feishu.xaml")); // 验证内嵌窗口可加载
             Verify(!((Button)view.FindName("Submit")).IsEnabled && Assets.Read("Feishu.cjs").Length > 0, "Feishu defaults"); // 未核对不能提交
             view.Close(); // 释放本次的离线窗口
             string folder = Path.GetFullPath("feishu-test"); // 只在离线用例的隔离目录准备驱动

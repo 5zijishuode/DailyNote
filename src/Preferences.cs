@@ -16,7 +16,8 @@ namespace DailyNote
         public string Model { get; set; }
         public string KeySource { get; set; }
         public string ProtectedKey { get; set; }
-        public string WorkspaceRoot { get; set; }
+        public string WorkspaceRoot { get; set; } // Read older single-root settings.
+        public string[] WorkspaceRoots { get; set; }
     }
 
     internal enum KeySource
@@ -34,7 +35,7 @@ namespace DailyNote
         internal string Model = DefaultModel;
         internal string SessionKey = "";
         internal string Ciphertext = "";
-        internal string WorkspaceRoot = "";
+        internal string[] WorkspaceRoots = new string[0];
         internal bool InvalidConfig;
         internal string Label
         {
@@ -46,7 +47,9 @@ namespace DailyNote
 
         internal Provider Copy()
         {
-            return (Provider)MemberwiseClone();
+            var result = (Provider)MemberwiseClone();
+            result.WorkspaceRoots = (string[])WorkspaceRoots.Clone();
+            return result;
         }
 
         internal static string ValidModel(string value)
@@ -152,19 +155,16 @@ namespace DailyNote
             }
         }
 
-        internal static bool ValidRoot(string path)
+        // Keep disconnected drives in the list. Recheck availability, drive type
+        // and directory attributes on each scan before enumerating any projects.
+        static bool RootPath(string path)
         {
-            if (String.IsNullOrWhiteSpace(path))
-                return true;
             if (path.Length > 235 || !Regex.IsMatch(path, @"^[A-Za-z]:\\") || path.IndexOf(':', 2) >= 0)
                 return false;
             try
             {
                 string canonical = Path.GetFullPath(path).TrimEnd('\\');
                 if (canonical.Length < 4 || !String.Equals(canonical, path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                    return false;
-                var d = new DirectoryInfo(canonical);
-                if (!WorkspaceScanner.SafeDirectory(d))
                     return false;
                 var reserved = new[]
                 {
@@ -175,10 +175,27 @@ namespace DailyNote
                 };
                 if (reserved.Any(x => String.Equals(canonical, x, StringComparison.OrdinalIgnoreCase)))
                     return false;
-                for (var item = d; item != null && item.Parent != null; item = item.Parent)
-                    if ((item.Attributes & FileAttributes.ReparsePoint) != 0 || item.Name.StartsWith("."))
-                        return false;
-                return true;
+                return !canonical.Split('\\').Any(part => part.StartsWith("."));
+            }
+            catch { return false; }
+        }
+
+        internal const int RootLimit = 32;
+        static string[] RootList(string old, string[] roots)
+        {
+            var paths = new[] { old }.Concat(roots ?? new string[0]).Where(r => !String.IsNullOrWhiteSpace(r))
+                .Select(r => r.TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (paths.Length > RootLimit || paths.Any(path => !RootPath(path)))
+                throw new InvalidDataException("请检查工作区根目录。仅支持本地文件夹，最多可添加 " + RootLimit + " 个。");
+            return paths;
+        }
+
+        internal static bool ValidRoot(string path)
+        {
+            try
+            {
+                if (String.IsNullOrWhiteSpace(path) || !RootPath(path) || !WorkspaceLocation.PlainPath(path, false)) return false;
+                return WorkspaceScanner.SafeDirectory(new DirectoryInfo(path));
             }
             catch
             {
@@ -224,15 +241,13 @@ namespace DailyNote
                 KeySource source;
                 if (data == null || data.Version != 1 || (data.Mode != "codex" && data.Mode != "openai") || !Enum.TryParse<KeySource>(data.KeySource, false, out source) || !Enum.IsDefined(typeof(KeySource), source))
                     throw new InvalidDataException();
-                string root = data.WorkspaceRoot ?? "";
-                if (!ValidRoot(root))
-                    throw new InvalidDataException();
+                var roots = RootList(data.WorkspaceRoot, data.WorkspaceRoots);
                 return new Provider
                 {
                     UseApi = data.Mode == "openai",
                     Model = Provider.ValidModel(data.Model),
                     KeyMode = source,
-                    WorkspaceRoot = root,
+                    WorkspaceRoots = roots,
                     Ciphertext = data.Mode == "openai" && source == KeySource.Windows ? data.ProtectedKey ?? "" : ""
                 };
             }
@@ -249,9 +264,8 @@ namespace DailyNote
 
         internal static Provider Save(Provider candidate, string path)
         {
-            if (!ValidRoot(candidate.WorkspaceRoot))
-                throw new InvalidDataException("请选择可访问的本地工程根目录，或清空此项。不支持整盘、用户目录及链接目录。");
             var p = candidate.PrepareForStorage();
+            p.WorkspaceRoots = RootList(null, p.WorkspaceRoots);
             var data = new DiskConfig
             {
                 Version = 1,
@@ -259,9 +273,11 @@ namespace DailyNote
                 Model = p.Model,
                 KeySource = p.KeyMode.ToString(),
                 ProtectedKey = p.Ciphertext,
-                WorkspaceRoot = p.WorkspaceRoot
+                WorkspaceRoots = p.WorkspaceRoots
             };
-            AtomicText(path, new JavaScriptSerializer().Serialize(data));
+            var json = new JavaScriptSerializer().Serialize(data);
+            if (Encoding.UTF8.GetByteCount(json) > 32768) throw new InvalidDataException("设置内容过长，请减少工作区目录。");
+            AtomicText(path, json);
             return p;
         }
 

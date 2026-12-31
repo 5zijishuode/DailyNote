@@ -27,7 +27,7 @@ $flags += "/resource:$PSScriptRoot\artifacts\FeishuDriver.zip,FeishuDriver.zip" 
 foreach ($assembly in $refs) { $flags += "/reference:$fx\$assembly.dll" }
 Push-Location -LiteralPath $src
 try {
-    foreach ($value in @('Feishu.xaml','Feishu.cjs','Window.xaml','Templates.xaml','Float.xaml','Picker.xaml','ChatChoice.xaml','Settings.xaml','schema.json','writing.txt')) {
+    foreach ($value in @('Feishu.xaml','Feishu.cjs','Window.xaml','Controls.xaml','Templates.xaml','Float.xaml','Picker.xaml','ChatChoice.xaml','Settings.xaml','schema.json','writing.txt')) {
         if (-not (Test-Path -LiteralPath $value)) { throw "Missing embedded resource: $value" }
         $flags += "/resource:$value,$value"
     }

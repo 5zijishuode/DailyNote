@@ -5,62 +5,7 @@
   <Style TargetType="Button">
    <Setter Property="Background" Value="#EAF1FF"/><Setter Property="Foreground" Value="#2356BA"/><Setter Property="Padding" Value="11,7"/>
    <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="Skin" CornerRadius="7" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Skin" Property="BorderBrush" Value="#7195EE"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Skin" Property="BorderBrush" Value="#4B82E6"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Skin" Property="Opacity" Value="0.72"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Skin" Property="Opacity" Value="0.45"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
-  <Style TargetType="TextBox">
-   <Setter Property="SelectionBrush" Value="#7CA7FF"/><Setter Property="Foreground" Value="#192F50"/><Setter Property="Padding" Value="10,8"/>
-   <Setter Property="BorderBrush" Value="#D8E1F0"/><Setter Property="Background" Value="White"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-    <Border x:Name="Skin" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-     <ScrollViewer x:Name="PART_ContentHost"/>
-    </Border>
-    <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Skin" Property="BorderBrush" Value="#6188EA"/></Trigger></ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
-  <Style TargetType="ComboBox">
-   <Setter Property="Height" Value="36"/><Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Foreground" Value="#213858"/>
-   <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem">
-    <Setter Property="Padding" Value="10,7"/><Setter Property="Foreground" Value="#213858"/>
-    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-     <Border x:Name="Item" Padding="{TemplateBinding Padding}" CornerRadius="5" Background="Transparent"><ContentPresenter/></Border>
-     <ControlTemplate.Triggers>
-      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="#E7F0FF"/></Trigger>
-      <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="#D8E7FF"/></Trigger>
-     </ControlTemplate.Triggers>
-    </ControlTemplate></Setter.Value></Setter>
-   </Style></Setter.Value></Setter>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
-    <Grid x:Name="Picker">
-     <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}" ClickMode="Press">
-      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-       <Border x:Name="Body" Background="White" BorderBrush="#CDDAEB" BorderThickness="1" CornerRadius="7">
-        <Path Data="M0,0 L4,4 L8,0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" Stroke="#486283" StrokeThickness="1.6" StrokeLineJoin="Round"/>
-       </Border>
-       <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="BorderBrush" Value="#78A4F1"/></Trigger>
-        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Body" Property="BorderBrush" Value="#2961DA"/></Trigger>
-       </ControlTemplate.Triggers>
-      </ControlTemplate></ToggleButton.Template>
-     </ToggleButton>
-     <TextBlock Text="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center" Margin="10,0,26,0" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
-     <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
-      <Border MinWidth="{Binding ActualWidth,ElementName=Picker}" MaxHeight="276" Margin="0,3" CornerRadius="8" Background="White" Padding="4" BorderThickness="1" BorderBrush="#C5D6EB">
-       <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
-      </Border>
-     </Popup>
-    </Grid>
-   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="Template" Value="{DynamicResource ActionSurface}"/>
   </Style>
   <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="18"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#DFE6F1"/></Style>
   <Style x:Key="H" TargetType="TextBlock"><Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
@@ -112,7 +57,7 @@
      <Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid><TextBlock Style="{StaticResource H}" Text="成稿预览"/><TextBlock x:Name="Kind" Style="{StaticResource Note}" HorizontalAlignment="Right"/></Grid>
      <Border Grid.Row="1" Height="1" Background="#DEEAFA" Margin="0,13,0,12"/>
-     <TextBox Grid.Row="2" x:Name="Preview" TextWrapping="Wrap" IsReadOnly="True" AutomationProperties.Name="成稿预览" BorderBrush="Transparent" Padding="0" FontSize="15" TextBlock.LineHeight="26" VerticalScrollBarVisibility="Auto"/>
+     <TextBox Grid.Row="2" x:Name="Preview" Background="White" TextWrapping="Wrap" IsReadOnly="True" AutomationProperties.Name="成稿预览" BorderBrush="Transparent" Padding="0" FontSize="15" TextBlock.LineHeight="26" VerticalScrollBarVisibility="Auto"/>
      <TextBlock Grid.Row="3" x:Name="Tip" Foreground="#8B551C" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
     </Grid>
    </Border>

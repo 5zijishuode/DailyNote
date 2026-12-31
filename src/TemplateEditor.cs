@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using Microsoft.Win32;
 
 namespace DailyNote
@@ -18,7 +17,7 @@ namespace DailyNote
         readonly string[] fields;
         readonly bool sample;
         readonly string blocked;
-        readonly DateTime date;
+        readonly DateTime date, first;
         readonly string path;
         Layout chosen;
         bool changing, dirty, removed;
@@ -27,15 +26,16 @@ namespace DailyNote
         Button Btn(string name) { return Part<Button>(name); }
         TextBlock Label(string name) { return Part<TextBlock>(name); }
 
-        internal TemplateEditor(LayoutBook source, string[] values, string reason, DateTime reportDate, string location)
+        internal TemplateEditor(LayoutBook source, string[] values, string reason, DateTime reportDate, string location, DateTime? start = null)
         {
-            Book = new LayoutBook { Selected = source.Selected, Custom = source.Custom.ToList(), Unreadable = source.Unreadable };
+            Book = new LayoutBook { Weekly = source.Weekly, Selected = source.Selected, Custom = source.Custom.ToList(), Unreadable = source.Unreadable };
             date = reportDate;
+            first = start ?? reportDate;
             path = location;
             blocked = reason;
             sample = values.All(String.IsNullOrWhiteSpace);
             fields = sample ? new[] { "整理客户回访记录，更新了常见问题清单。", "核对未回复的问题，跟进负责人反馈。", "请运营同事确认下周活动时间。" } : values;
-            View = (Window)XamlReader.Parse(Assets.Read("Templates.xaml"));
+            View = Assets.CreateWindow(Assets.Read("Templates.xaml").Replace("日报模板", source.Weekly ? "周报模板" : "日报模板"));
             var area = SystemParameters.WorkArea;
             View.MinHeight = Math.Min(View.MinHeight, area.Height - 12);
             View.MinWidth = Math.Min(View.MinWidth, area.Width - 12);
@@ -49,7 +49,7 @@ namespace DailyNote
             lists = Part<ComboBox>("Lists");
             lists.ItemsSource = Layout.Lists;
             Label("Kind").Text = sample ? "示例内容" : "当前草稿";
-            foreach (string token in Layout.Tokens)
+            foreach (string token in Book.Weekly ? Layout.WeekTokens : Layout.Tokens)
             {
                 string tag = Layout.Tag(token);
                 var button = new Button { Content = token, Margin = new Thickness(0, 0, 6, 7), Padding = new Thickness(9, 5, 9, 5), FontSize = 12, ToolTip = tag };
@@ -100,10 +100,10 @@ namespace DailyNote
                 } catch { Label("Hint").Text = "剪贴板正忙，请稍后重试。"; }
             };
             Btn("Export").Click += delegate {
-                var dialog = new SaveFileDialog { FileName = "日报成稿-" + date.ToString("yyyy-MM-dd") + ".txt", Filter = "文本文件 (*.txt)|*.txt", DefaultExt = ".txt" };
+                var dialog = new SaveFileDialog { FileName = (Book.Weekly ? "周报成稿-" : "日报成稿-") + date.ToString("yyyy-MM-dd") + ".txt", Filter = "文本文件 (*.txt)|*.txt", DefaultExt = ".txt" };
                 if (dialog.ShowDialog(View) != true) return;
                 try {
-                    Preferences.AtomicText(dialog.FileName, Current().Render(fields, date), true);
+                    Preferences.AtomicText(dialog.FileName, Current().Render(fields, date, first), true);
                     Label("Hint").Text = "已导出成稿。点击「保存并使用」可保留模板。";
                 } catch { Label("Hint").Text = "无法导出，请检查路径及写入权限。"; }
             };
@@ -180,10 +180,10 @@ namespace DailyNote
         {
             if (!dirty) return chosen;
             string name = title.Text.Trim();
-            LayoutBook.CheckName(name);
+            LayoutBook.CheckName(name, Book.Weekly);
             if (name != chosen.Name && Book.Custom.Any(x => String.Equals(name, x.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("名称已存在，请改名或直接选择该模板。");
-            return new Layout { Name = name, Pattern = pattern.Text, Empty = Layout.Gaps[empty.SelectedIndex], ListStyle = lists.SelectedIndex };
+            return new Layout { Weekly = Book.Weekly, Name = name, Pattern = pattern.Text, Empty = Layout.Gaps[empty.SelectedIndex], ListStyle = lists.SelectedIndex };
         }
         void Update()
         {
@@ -192,7 +192,7 @@ namespace DailyNote
             Label("Hint").Text = "模板保存在本机，复制全文时自动套用。";
             try {
                 var layout = Current();
-                string text = layout.Render(fields, date);
+                string text = layout.Render(fields, date, first);
                 preview.IsEnabled = String.IsNullOrEmpty(blocked);
                 preview.Text = preview.IsEnabled ? text : blocked;
                 string omitted = sample ? "" : layout.Missing(fields);
@@ -217,8 +217,8 @@ namespace DailyNote
         {
             try {
                 var layout = Current();
-                layout.Render(fields, date);
-                var next = new LayoutBook { Selected = layout.Name, Custom = Book.Custom.ToList() };
+                layout.Render(fields, date, first);
+                var next = new LayoutBook { Weekly = Book.Weekly, Selected = layout.Name, Custom = Book.Custom.ToList() };
                 if (dirty) {
                     if (layout.Name == chosen.Name) next.Custom[next.Custom.IndexOf(chosen)] = layout;
                     else next.Custom.Add(layout);
@@ -227,6 +227,8 @@ namespace DailyNote
                 Book.Selected = next.Selected;
                 Book.Custom = next.Custom;
                 Book.Unreadable = false;
+                chosen = Book.Active;
+                dirty = removed = false;
                 return true;
             } catch (InvalidDataException ex) { Label("Tip").Text = ex.Message; }
               catch { Label("Tip").Text = "保存失败，请检查本机模板目录的写入权限。"; }

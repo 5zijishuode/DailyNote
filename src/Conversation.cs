@@ -89,12 +89,12 @@ namespace DailyNote
             return file;
         }
 
-        internal static bool MetadataToday(SidebarEntry entry, DateTime day)
+        internal static bool MetadataSince(SidebarEntry entry, DateTime day)
         {
             try
             {
                 string file = SessionPath(entry);
-                return file != null && File.GetLastWriteTime(file).Date == day.Date;
+                return file != null && File.GetLastWriteTime(file).Date >= day.Date;
             }
             catch
             {
@@ -117,7 +117,7 @@ namespace DailyNote
             return n;
         }
 
-        static bool MatchesSession(FileStream f, SidebarEntry entry, Workspace w)
+        static bool MatchesSession(FileStream f, SidebarEntry entry, Workspace w, PrivateFolders privacy)
         {
             byte[] bytes = new byte[RowLimit];
             int used = 0;
@@ -137,7 +137,13 @@ namespace DailyNote
                 var id = Str(payload, "id");
                 if (id == "")
                     id = Str(payload, "session_id");
-                return Ci.Equals(id, entry.Id) && Ci.Equals(TitleIndex.Normalize(Str(payload, "cwd")), TitleIndex.Normalize(w.Root)) && Ci.Equals(TitleIndex.Normalize(entry.Root), TitleIndex.Normalize(w.Root));
+                string indexed = TitleIndex.Normalize(entry.Root);
+                if (indexed == "" || !Ci.Equals(id, entry.Id) || !Ci.Equals(indexed, TitleIndex.Normalize(w.Root))) return false;
+                string recorded = TitleIndex.Normalize(Str(payload, "cwd"));
+                if (entry.IndexRoot != null && (privacy.Blocked(entry.IndexRoot) ||
+                    !Ci.Equals(WorkspaceLocation.MovedTo(entry.IndexRoot), indexed))) return false;
+                return Ci.Equals(recorded, indexed) || (recorded.Length > 0 && !privacy.Blocked(recorded) &&
+                    Ci.Equals(WorkspaceLocation.MovedTo(recorded), indexed));
             }
 
             return false;
@@ -285,16 +291,16 @@ namespace DailyNote
 
         // Scan backwards in fixed blocks. Check each record's timestamp before
         // parsing any body. Large tool output and screenshots need no line buffer.
-        static Log ReadOne(string path, Workspace w, SidebarEntry entry, CancellationToken token)
+        static Log ReadOne(string path, Workspace w, SidebarEntry entry, PrivateFolders privacy, CancellationToken token)
         {
             var log = new Log();
             using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.RandomAccess))
             {
-                if (!MatchesSession(f, entry, w))
+                if (!MatchesSession(f, entry, w, privacy))
                     throw new InvalidDataException();
                 var decoder = Json();
-                var day = w.Day.Date;
-                var end = day.AddDays(1);
+                var day = w.Start;
+                var end = w.Day.AddDays(1);
                 var bytes = new byte[Block];
                 long from = f.Length, finish = from;
                 int older = 0, total = 0, chars = 0;
@@ -397,9 +403,9 @@ namespace DailyNote
 
             // The app may record the same message as a response item and a legacy
             // event. Prefer the typed item and retain genuine repeated user turns.
-            int userRank = log.Turns.Where(t => t.User).Select(t => t.Rank).DefaultIfEmpty(0).Max();
-            int answerRank = log.Turns.Where(t => !t.User).Select(t => t.Rank).DefaultIfEmpty(0).Max();
-            log.Turns = log.Turns.Where(t => t.Rank == (t.User ? userRank : answerRank)).OrderBy(t => t.When).ThenBy(t => t.Position).ToList();
+            log.Turns = log.Turns.GroupBy(t => new { t.When.Date, t.User })
+                .SelectMany(g => { int rank = g.Max(t => t.Rank); return g.Where(t => t.Rank == rank); })
+                .OrderBy(t => t.When).ThenBy(t => t.Position).ToList();
             return log;
         }
 
@@ -423,7 +429,7 @@ namespace DailyNote
             // and the latest conclusion. Redistribute unused space to long answers.
             var turns = log.Turns;
             int max = Math.Max(2, Math.Min(100, budget / 130));
-            if (turns.Count > max && turns.Sum(t => t.Text.Length + 24) > budget)
+            if (turns.Count > max && turns.Sum(t => t.Text.Length + 36) > budget)
             {
                 // Sample whole question-and-answer pairs, never alternating singles.
                 var pairs = new List<List<Turn>>();
@@ -434,10 +440,10 @@ namespace DailyNote
                     pairs.Last().Add(t);
                 }
 
-                int count = Math.Min(pairs.Count, Math.Max(2, max / 2));
+                int count = Math.Min(pairs.Count, budget < 180 ? 1 : Math.Max(2, max / 2));
                 var sampled = new List<Turn>();
                 for (int i = 0; i < count; i++)
-                    sampled.AddRange(pairs[(int)Math.Round((pairs.Count - 1.0) * i / (count - 1.0))]);
+                    sampled.AddRange(pairs[count == 1 ? pairs.Count - 1 : (int)Math.Round((pairs.Count - 1.0) * i / (count - 1.0))]);
                 turns = sampled;
                 log.Partial = true;
             }
@@ -445,7 +451,7 @@ namespace DailyNote
             shown = turns.Count;
             if (shown == 0)
                 return "";
-            int room = Math.Max(0, budget - shown * 24), remaining = shown;
+            int room = Math.Max(0, budget - shown * 36), remaining = shown;
             var sizes = new Dictionary<Turn, int>();
             foreach (var turn in turns.OrderBy(t => t.Text.Length))
             {
@@ -462,7 +468,7 @@ namespace DailyNote
             {
                 if (b.Length > 0)
                     b.Append("\r\n\r\n");
-                b.Append(t.When.ToString("HH:mm") + "  ·  " + (t.User ? "我" : "Codex") + "\r\n");
+                b.Append(t.When.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + "  ·  " + (t.User ? "我" : "Codex") + "\r\n");
                 b.Append(Condense(t.Text, sizes[t]));
             }
 
@@ -472,7 +478,7 @@ namespace DailyNote
         internal static ChatDigest Read(Workspace w, PrivateFolders privacy, CancellationToken token, string[] allowed = null)
         {
             var result = new ChatDigest();
-            if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !WorkspaceScanner.AllowedRoot(w.Root))
+            if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !w.CanReadDirectoryOrChat)
                 return result;
             int errors = 0, shown = 0;
             var logs = new List<Log>();
@@ -497,7 +503,7 @@ namespace DailyNote
                         continue;
                     }
 
-                    var log = ReadOne(path, w, e, token);
+                    var log = ReadOne(path, w, e, privacy, token);
                     if (log.Turns.Count > 0)
                         logs.Add(log);
                     else if (log.Partial)
@@ -515,7 +521,7 @@ namespace DailyNote
 
             if (logs.Count == 0)
             {
-                result.Warning = errors > 0 ? "对话文件不可用或身份不匹配，未读取对话。" : "索引今天有更新，但没有找到当天可用的问答。";
+                result.Warning = errors > 0 ? "对话文件不可用或身份不匹配，未读取对话。" : "该对话近期有更新，但所选日期内没有可用问答。";
                 return result;
             }
 
@@ -525,9 +531,9 @@ namespace DailyNote
             int nlogs = logs.Count;
             var allot = new int[nlogs];
             int left = Limit - 32 * nlogs, groups = nlogs;
-            foreach (int k in Enumerable.Range(0, nlogs).OrderBy(i => logs[i].Turns.Sum(t => t.Text.Length + 24)))
+            foreach (int k in Enumerable.Range(0, nlogs).OrderBy(i => logs[i].Turns.Sum(t => t.Text.Length + 36)))
             {
-                allot[k] = Math.Min(left / groups, logs[k].Turns.Sum(t => t.Text.Length + 24));
+                allot[k] = Math.Min(left / groups, logs[k].Turns.Sum(t => t.Text.Length + 36));
                 left -= allot[k];
                 groups--;
             }
@@ -540,7 +546,26 @@ namespace DailyNote
                     output.Append("\r\n\r\n");
                 if (nlogs > 1)
                     output.Append("【对话 " + (k + 1) + "】\r\n");
-                output.Append(Pack(logs[k], allot[k], out n));
+                var parts = logs[k].Turns.GroupBy(t => t.When.Date).ToArray();
+                int remaining = allot[k], days = parts.Length;
+                var quotas = new Dictionary<DateTime, int>();
+                // Each 36-character allowance already includes the separator between days.
+                foreach (var part in parts.OrderBy(g => g.Sum(t => t.Text.Length + 36)))
+                {
+                    int share = Math.Min(remaining / days, part.Sum(t => t.Text.Length + 36));
+                    quotas[part.Key] = share;
+                    remaining -= share;
+                    days--;
+                }
+                foreach (var part in parts)
+                {
+                    if (part.Key != parts[0].Key) output.Append("\r\n\r\n");
+                    var daily = new Log { Turns = part.ToList() };
+                    int count;
+                    output.Append(Pack(daily, quotas[part.Key], out count));
+                    logs[k].Partial |= daily.Partial;
+                    n += count;
+                }
                 shown += n;
             }
 
