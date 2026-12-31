@@ -47,7 +47,7 @@
 
 脚本核对客户端类型、系统内部版本、处理器架构和 [.NET Framework 版本](https://learn.microsoft.com/en-us/dotnet/framework/install/how-to-determine-which-versions-are-installed)。本地模式会先生成一套新包。测试校验两个 ZIP 的 SHA-256、程序名称、版本和 x64 标记，然后在 `artifacts` 下单独提取程序，验证中文及空格路径下的主窗口可以启动、响应、正常退出。测试只关闭本次启动的实例，失败时请查看终端信息。若系统限制 PowerShell 脚本，可用 `.\Build.cmd test` 单独运行离线用例，无需修改安全设置。
 
-CI 在 [GitHub 托管的两类运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)之间通过本次运行的制品 ID 传递压缩包。Windows 11 任务使用 `-BuildDirectory` 参数，先独立执行 `Build.cmd test`，再测试上游构建的 x64 程序。此参数会运行目录中压缩包内的程序，只能指向可信构建的输出。校验和不能证明来源可信。两个任务都通过后才允许申请签名。
+CI 在 [GitHub 托管的两类运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)之间通过本次运行的制品 ID 传递压缩包。Windows 11 任务使用 `-BuildDirectory` 参数，先独立执行 `Build.cmd test`，再测试上游构建的 x64 程序。此参数会运行目录中压缩包内的程序，只能指向可信构建的输出。校验和不能证明来源可信。请确认两项测试都通过后再发布。
 
 ## 代码入口
 
@@ -83,35 +83,13 @@ Get-FileHash -Path .\DailyNote-*-*.zip -Algorithm SHA256
 
 ## Windows 构建与签名
 
-推送至 `main`、向其发起 PR 或手动运行日常构建时，[Windows build](https://github.com/5zijishuode/DailyNote/actions/workflows/windows.yml) 在 GitHub 托管的 Windows 上执行 `Release.ps1`。普通构建不调用在线模型或签名服务，不上传测试数据和日志目录。`unsigned-test-*` 是短期验证包，公开下载请使用 [Releases](https://github.com/5zijishuode/DailyNote/releases)。本机构建无需配置 SignPath。
+推送至 `main`、向其发起 PR 或手动运行日常构建时，[Windows build](https://github.com/5zijishuode/DailyNote/actions/workflows/windows.yml) 在 GitHub 托管的 Windows 上执行 `Release.ps1`。普通构建不调用在线模型或签名服务，不上传测试数据和日志目录。`unsigned-test-*` 是短期验证包，公开下载请使用 [Releases](https://github.com/5zijishuode/DailyNote/releases)。当前没有手动签名工作流。发布时请注明程序未签名，验证方法见 [Code signing policy](CODE_SIGNING.md)。
 
 ### 增减 GitHub Actions 作业
 
 在仓库的「代码 → .github → workflows」中打开对应文件，点击铅笔编辑。
 
-- [windows.yml](https://github.com/5zijishuode/DailyNote/blob/main/.github/workflows/windows.yml) 负责日常构建。`jobs:` 下的 `build:` 和 `win11:` 分别负责 x64 打包测试和 Windows 11 Arm64 兼容性测试。手动签名也会先运行这两项。
-- [windows-sign.yml](https://github.com/5zijishuode/DailyNote/blob/main/.github/workflows/windows-sign.yml) 仅供手动签名。`build:` 调用上述工作流，全部通过后才会执行 `sign:` 和 `package:`。
+- [windows.yml](https://github.com/5zijishuode/DailyNote/blob/main/.github/workflows/windows.yml) 负责日常构建。`jobs:` 下的 `build:` 和 `win11:` 分别负责 x64 打包测试和 Windows 11 Arm64 兼容性测试。
 - 新作业与 `build:` 同级。删除作业时，检查其他作业的 `needs:`、输出引用和仓库的必需检查。只增减某个作业内的一条命令时，编辑它的 `steps:` 列表。
-
-### 维护者首次配置
-
-1. 获得基金会批准后，在 SignPath 中关联本仓库的 GitHub 构建来源。按[配置文件](https://github.com/5zijishuode/DailyNote/blob/main/docs/signpath.xml)设置默认制品规则。输入为 ZIP 根目录下唯一的 `DailyNote.exe`。要求产品名 `DailyNote`，产品和文件版本均等于传入的四段式 `version`。签名策略要求人工批准，提交凭据仅有发起请求的权限。
-2. 在仓库设置中创建名为 `signpath` 的 Environment，将部署来源限制为 `main` 分支。只在此环境内设置下表中的项目。启用 GitHub 和 SignPath 多因素认证。切勿在仓库、PR、Issue、工作流输入或构建日志中粘贴令牌。
-
-| 类型 | 名称 | 值 |
-| --- | --- | --- |
-| Environment secret | `SIGNPATH_API_TOKEN` | 仅限本项目的 SignPath 提交凭据 |
-| Environment variable | `SIGNPATH_ORGANIZATION_ID` | 获批组织的 ID |
-| Environment variable | `SIGNPATH_PROJECT_SLUG` | 获批项目的 slug |
-| Environment variable | `SIGNPATH_SIGNING_POLICY_SLUG` | 要求人工审批的签名策略 slug |
-
-### 发起签名
-
-1. 将 `Release.ps1`、程序集版本及发布说明同步至新版本。审查提交、构建脚本、签名策略和待发文件，确认主分支构建通过。签名状态以实际结果为准。
-2. 通过 Actions → [Windows signing](https://github.com/5zijishuode/DailyNote/actions/workflows/windows-sign.yml) → Run workflow 选择 `main`。在 `sign_version` 中填写与源码一致、尚未创建标签的版本号（格式为 `X.Y.Z`，不带 `v`）。这次运行会重新构建和测试，再提交同一次运行生成的程序。工作流只读取仓库，不创建标签或发布 Release。
-3. 在 SignPath 核对仓库、提交、工作流、文件和版本，确认后手动批准。工作流最多等待一小时。认证失败或超时应先核对原请求，不能用未签名包替换签名版本。
-4. 验签任务使用 `-SignedExecutable` 接收返回的文件，不重新编译。只有通过验证才会生成 `signed-review-*`。下载后解压，核对程序签名、两个 ZIP 的 SHA-256 和源码版本，再手动发布。发布说明注明本版本签名状态，并提供标题为 [Code signing policy](CODE_SIGNING.md) 的有效链接。
-
-参见 [SignPath 开源条件](https://signpath.org/terms) 和 [GitHub Actions 接入说明](https://docs.signpath.io/trusted-build-systems/github)。
 
 本项目采用 [MIT 许可证](LICENSE)。请保留版权和许可声明。

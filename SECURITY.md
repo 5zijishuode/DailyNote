@@ -6,7 +6,7 @@ DailyNote 面向单个 Windows 用户。使用前请确认组织允许把相应�
 
 DailyNote previews excerpts from selected local files and Codex conversations. Generating a draft sends the notes and selected excerpts to the configured Codex or OpenAI API service. Checking API access sends the credential and model identifier without report material. Settings can be stored locally, and saved reports are plain text. Templates and PNG rendering run locally. Weekly images include the visible report text, dates and optional daily excerpt counts. The optional Feishu integration uses an isolated Edge profile. Only explicit confirmation in the preview sends the displayed fields to Feishu, which may autosave them before submission. The application sends no user reports, credentials or project files to the project maintainer, GitHub Actions or SignPath. See [OpenAI's privacy policy](https://openai.com/policies/privacy-policy/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data).
 
-签名服务只参与发布流程。程序运行时不会把用户的日报、工作区或密钥发送给项目维护者、GitHub Actions 或 SignPath。服务端数据处理参见 [OpenAI 隐私政策](https://openai.com/policies/privacy-policy/)。软件的发布与验证方式见 [Code signing policy](CODE_SIGNING.md)。
+当前构建流程不调用签名服务。程序运行时不会把用户的日报、工作区或密钥发送给项目维护者、GitHub Actions 或 SignPath。服务端数据处理参见 [OpenAI 隐私政策](https://openai.com/policies/privacy-policy/)。软件的发布与验证方式见 [Code signing policy](CODE_SIGNING.md)。
 
 ## 从选择到生成
 

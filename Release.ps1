@@ -18,7 +18,7 @@ $common = @(
 $source = $common + @(
     '.editorconfig', '.gitattributes', '.gitignore', '.github/PULL_REQUEST_TEMPLATE.md',
     '.github/ISSUE_TEMPLATE/bug_report.md', 'docs/signpath.xml',
-    '.github/workflows/windows.yml', '.github/workflows/windows-sign.yml',
+    '.github/workflows/windows.yml',
     'Build.cmd', 'Build.ps1', 'Test.ps1', 'Test-Windows.ps1', 'Release.ps1',
     'Prepare-Feishu.cmd', 'tools/FeishuDriver.cs',
     'DailyNote.csproj', 'src/app.manifest', 'src/App.cs', 'src/AssemblyInfo.cs',
