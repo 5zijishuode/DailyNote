@@ -1,7 +1,7 @@
 'use strict'; // 仅由飞书窗口按需启动，浏览器由本次调用负责关闭
 const fs = require('node:fs'); // 通过管道读取请求
 const path = require('node:path'); // 固定依赖和会话目录
-const os = require('node:os'); // 识别本机已安装的飞书技能
+const driver = path.dirname(process.execPath); // 固定从程序内嵌的 Node 旁加载配套模块
 const origin = 'https://oa.feishu.cn'; // 只在飞书汇报站点操作
 const entry = origin + '/report/record/entry'; // 从汇报首页进入当前周期
 const titles = ['今日总结', '明日计划', '需要协调与帮助']; // 对应 DailyNote 草稿顺序
@@ -186,10 +186,7 @@ async function run(context, request) {
 // 从固定目录使用 Playwright，退出时只关闭本次打开的独立 Edge 会话。
 async function main() {
     const request = JSON.parse(fs.readFileSync(0, 'utf8')); // 正文不进入命令行和临时文件
-    const root = [__dirname, path.join(os.homedir(), '.feishu-daily-mcp')] // 已安装技能的用户可以共用依赖
-        .map(dir => path.join(dir, 'node_modules', 'playwright-core')).find(p => fs.existsSync(path.join(p, 'package.json'))); // 不搜索当前工程
-    if (!root) throw new Notice('缺少 playwright-core，请按 README 的「飞书汇报」步骤安装。'); // 不在后台下载软件
-    const { chromium } = require(root); // 使用本机 Edge，不下载 Chromium
+    const { chromium } = require(path.join(driver, 'package')); // 只加载配套的 Playwright Core，不查找全局安装
     const context = await chromium.launchPersistentContext(path.join(__dirname, 'daily-edge-profile'), { // 会话不与日常浏览器共享
         channel: 'msedge', headless: request.action !== 'Login', // 仅扫码可见
         viewport: { width: 1440, height: 900 }, timezoneId: 'Asia/Shanghai' // 与日期判断一致

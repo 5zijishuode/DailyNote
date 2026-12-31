@@ -48,6 +48,7 @@
     <Reference Include="PresentationFramework" />
     <Compile Include="src\*.cs" />
     <Compile Include="tests\*.cs" Condition="'$(Configuration)' == 'Test'" />
+    <EmbeddedResource Include="artifacts\FeishuDriver.zip"><LogicalName>FeishuDriver.zip</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="src\Feishu.xaml"><LogicalName>Feishu.xaml</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="src\Feishu.cjs"><LogicalName>Feishu.cjs</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="src\Templates.xaml"><LogicalName>Templates.xaml</LogicalName></EmbeddedResource>
@@ -63,4 +64,7 @@
     <None Include="src\DailyNote.ico" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="PrepareFeishuDriver" BeforeTargets="PrepareForBuild">
+    <Exec Command="&quot;$(MSBuildProjectDirectory)\Prepare-Feishu.cmd&quot;" />
+  </Target>
 </Project>

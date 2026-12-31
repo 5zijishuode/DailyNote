@@ -1,6 +1,7 @@
 using System; // 本机时间与应用目录
 using System.Diagnostics; // 启动独立的网页助手
 using System.IO; // 保存内嵌脚本和模板名
+using System.IO.Compression; // 首次使用飞书时解开内嵌驱动
 using System.Linq; // 定位 Node 和整理正文
 using System.Text; // 通过管道传递中文
 using System.Threading.Tasks; // 等待扫码时保持窗口响应
@@ -109,7 +110,7 @@ namespace DailyNote
             ticket = null; // 即使失败也不自动重发
             busy = true; // 锁定模板和全部操作
             rule.IsEnabled = login.IsEnabled = check.IsEnabled = submit.IsEnabled = false; // 避免连续点击
-            status.Text = sender == login ? "请在独立 Edge 窗口扫码，关闭该窗口可取消。" : // 等待本人授权
+            status.Text = sender == login ? "正在准备内置组件，请在 Edge 窗口扫码，关闭该窗口可取消。" : // 等待本人授权
                 sender == check ? "正在读取飞书模板和今日提交记录…" : "正在复核并提交，请勿重复操作。"; // 网络等待期间提示进度
             bool finished = false; // 收到明确结果之前不允许再次提交
             try
@@ -126,7 +127,7 @@ namespace DailyNote
             catch (Exception) // 进程异常不能据此断言没有提交
             {
                 finished = sender == submit; // 保留原稿，禁止在本窗口重试
-                status.Text = finished ? "提交结果不明，请先到飞书核实，勿重复提交。" : "飞书助手启动失败，请检查 Node.js、目录权限和网络。"; // 不显示原始异常
+                status.Text = finished ? "提交结果不明，请先到飞书核实，勿重复提交。" : "飞书助手启动失败，请检查 Edge、目录权限和网络。"; // 不显示原始异常
             }
             finally
             {
@@ -137,17 +138,36 @@ namespace DailyNote
             }
         }
 
+        // 第一次使用时从程序资源准备配套运行时，完整解压后才让后续操作复用。
+        internal static string Driver(string folder)
+        {
+            string root = Path.Combine(folder, "driver-1.58.0"); // 与本次内嵌驱动的版本对应
+            string node = Path.Combine(root, "node.exe"); // 不读取 PATH 或用户另装的 Node
+            if (Directory.Exists(root)) return node; // 已准备好时不重复写入
+            string stage = Path.Combine(folder, Path.GetRandomFileName()); // 并行启动时各自解压到独立目录
+            try
+            {
+                using (var data = typeof(Feishu).Assembly.GetManifestResourceStream("FeishuDriver.zip")) // 仅使用程序内嵌的归档
+                using (var zip = new ZipArchive(data, ZipArchiveMode.Read)) // 运行时和模块来自同一份发布包
+                    zip.ExtractToDirectory(stage); // 中断时不留下可被误用的正式目录
+                if (!Directory.Exists(root)) Directory.Move(stage, root); // 一次发布完整目录，保留独立登录态
+                return node; // 只向本次操作提供绝对路径
+            }
+            finally
+            {
+                if (Directory.Exists(stage)) Directory.Delete(stage, true); // 只清除本次未发布的临时文件
+            }
+        }
+
         // 每次操作启动一个 Node 助手，正文只走标准输入，超时仅停止本次助手。
         Reply Exchange(object request, string action)
         {
-            string node = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';') // 与用户安装的 Node 共用运行时
-                .Select(p => p.Trim().Trim('"')).Where(p => System.Text.RegularExpressions.Regex.IsMatch(p, @"^[A-Za-z]:\\")) // 不在当前目录查找程序
-                .Select(p => Path.Combine(p, "node.exe")).FirstOrDefault(File.Exists); // 使用绝对路径
-            if (node == null) throw new InvalidDataException("请安装 Node.js 18 或更新版并重启 DailyNote。"); // 无需安装 MCP
+            string node = Driver(folder); // 使用同包的 Windows x64 运行时和 Playwright Core
             string script = Path.Combine(folder, "Feishu.cjs"); // 固定位置只存程序代码
             Preferences.AtomicText(script, Assets.Read("Feishu.cjs")); // 每次使用当前版本内嵌脚本
             var info = Writer.StartInfo(node, "\"" + script + "\"", folder); // 不通过命令解释器传入任何业务数据
             info.EnvironmentVariables.Remove("NODE_OPTIONS"); // 禁用外部预加载脚本
+            info.EnvironmentVariables.Remove("NODE_PATH"); // 避免系统模块路径干扰内置驱动
             var json = new JavaScriptSerializer(); // 请求和回复均为 UTF-8 JSON
             using (var process = Process.Start(info)) // 仅持有自己启动的进程
             {
