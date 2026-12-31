@@ -7,7 +7,6 @@ using System.Threading.Tasks; // 等待扫码时保持窗口响应
 using System.Web.Script.Serialization; // 只交换结构化请求和结果
 using System.Windows; // 模态窗口
 using System.Windows.Controls; // 模板、正文和操作按钮
-using System.Windows.Markup; // 加载内嵌界面
 
 namespace DailyNote
 {
@@ -36,7 +35,7 @@ namespace DailyNote
         // 打开窗口时只读本机模板名和草稿，不访问飞书。
         internal Feishu(Window owner, string[] draft, string blocked)
         {
-            View = (Window)XamlReader.Parse(Assets.Read("Feishu.xaml")); // 使用随程序发布的界面
+            View = Assets.CreateWindow(Assets.Read("Feishu.xaml")); // 使用随程序发布的界面
             View.Owner = owner; // 关闭后回到原稿
             View.Height = Math.Min(View.Height, SystemParameters.WorkArea.Height - 12); // 适应小屏幕
             this.draft = draft; // 保留原三栏，切换模板时重新映射

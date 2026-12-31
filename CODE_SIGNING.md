@@ -1,8 +1,8 @@
 # Code signing policy
 
-**DailyNote v1.0.0 and v1.1.0 are unsigned.** The Windows workflow supports signing requests, but the project has no active SignPath certificate service yet. Check the release notes and the signature on `DailyNote.exe` for the status of each version.
+**DailyNote v1.0.0, v1.1.0 and v1.2.1 are unsigned.** The Windows workflow supports signing requests. Check the release notes and the signature on `DailyNote.exe` for the status of each version.
 
-**当前状态**　v1.0.0 和 v1.1.0 免安装版未签名。签名流程已预留，须先获得服务方批准并完成配置。校验值用于检查文件一致性，不能证明发布者身份。
+**当前状态**　v1.0.0、v1.1.0 和 v1.2.1 免安装版未签名。签名流程已预留，须先获得服务方批准并完成配置。校验值用于检查文件一致性，不能证明发布者身份。
 
 ## Roles and review
 

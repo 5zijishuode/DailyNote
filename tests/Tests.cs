@@ -5,7 +5,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Text;
@@ -405,7 +404,7 @@ namespace DailyNote
             Verify(notes.Text == App.DemoNotes && Get<TextBox>("Field0").Text == example.Today, "undo");
             Press("Back");
             Verify(notes.Text == "", "toggle last draft");
-            var f = (Window)XamlReader.Parse(Assets.Read("Float.xaml"));
+            var f = Assets.CreateWindow(Assets.Read("Float.xaml"));
             Render(f, "float", 280, 315);
             Console.WriteLine("Codex location detected: " + (Writer.FindCli() != null));
         }
@@ -500,8 +499,20 @@ namespace DailyNote
                 };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 Preferences.Current = new Provider();
+                if (args.Contains("--discovery-only"))
+                {
+                    DiscoveryCases(args.Contains("--junctions"));
+                    return 0;
+                }
+                if (args.Contains("--linked-only"))
+                {
+                    LinkedWorkspaces();
+                    return 0;
+                }
                 Test();
                 WeekCases();
+                LinkedWorkspaces();
+                DiscoveryCases(args.Contains("--junctions"));
                 TitleCases();
                 ReleaseCases();
                 if (args.Contains("--dialogue") || args.Contains("--dialogue-live"))

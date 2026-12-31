@@ -14,6 +14,20 @@ namespace DailyNote
 {
     internal static class Assets
     {
+        // Parse only the XAML shipped in this assembly. Each window owns its resource tree.
+        internal static System.Windows.Window CreateWindow(string markup)
+        {
+            var window = (System.Windows.Window)System.Windows.Markup.XamlReader.Parse(markup);
+            ApplyTheme(window);
+            return window;
+        }
+
+        internal static void ApplyTheme(System.Windows.Window window)
+        {
+            var controls = (System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Parse(Read("Controls.xaml"));
+            window.Resources.MergedDictionaries.Add(controls);
+        }
+
         internal static string Read(string name)
         {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
@@ -222,7 +236,15 @@ namespace DailyNote
         internal static string Payload(string notes, bool suggest, List<ImportItem> items, Period period = null)
         {
             // Only reviewed content and an opaque project number cross the boundary.
-            var data = (items ?? new List<ImportItem>()).Select((x, i) => new { workspace = "项目 " + (i + 1), date = Period.Iso(x.Day), startDate = Period.Iso(x.Start), discussion = x.Dialogue ?? "", fileExcerpt = x.Text ?? "" }).ToArray();
+            var data = ImportItem.Projects(items ?? new List<ImportItem>()).Select((group, i) => new
+            {
+                workspace = "项目 " + (i + 1),
+                date = Period.Iso(group.First().Day),
+                startDate = Period.Iso(group.First().Start),
+                discussion = String.Join("\n\n", group.Where(x => x.HasChat).Select(x => x.Dialogue)),
+                fileExcerpt = String.Join("\n\n", group.Where(x => x.HasFiles && !x.MergedOnly)
+                    .OrderBy(x => x.ParentRoot != null).Select(x => x.Text))
+            }).ToArray();
             return new JavaScriptSerializer().Serialize(new { reportType = (period ?? Period.Default(false)).Kind, notes = notes.Trim(), allowSuggestion = suggest, projects = data });
         }
 

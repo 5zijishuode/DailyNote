@@ -15,6 +15,32 @@ namespace DailyNote
         // Null means disabled. Editing down to an empty field must not re-enable it.
         internal string Dialogue, ChatInfo, ReadWarning;
         internal bool ChangedChat, ChangedFiles;
+        internal string ParentRoot;
+        internal string ProjectRoot { get { return ParentRoot ?? Root; } }
+        internal FileMaterial Material;
+        internal string[] Included = new string[0], Reviewed = new string[0];
+        internal string[] Redacted = new string[0];
+        internal string EditedText;
+        internal void EditFiles(string value)
+        {
+            Text = EditedText = value;
+            Reviewed = Included;
+            ChangedFiles = true;
+        }
+
+        internal void KeepFiles(ImportItem from)
+        {
+            Text = from.Text;
+            Material = from.Material;
+            Included = from.Included;
+            Merged = from.Merged;
+            Reviewed = from.Reviewed;
+            Redacted = from.Redacted;
+            ChangedFiles = from.ChangedFiles;
+            EditedText = from.EditedText;
+        }
+        internal int Merged;
+        internal bool MergedOnly { get { return !ChangedFiles && Merged > 0 && Text == ""; } }
         internal bool HasFiles
         {
             get
@@ -43,7 +69,7 @@ namespace DailyNote
         {
             get
             {
-                return (HasFiles || HasChat) && (!HasFiles || !String.IsNullOrWhiteSpace(Text)) && (!HasChat || !String.IsNullOrWhiteSpace(Dialogue));
+                return (HasFiles || HasChat) && (!HasFiles || MergedOnly || !String.IsNullOrWhiteSpace(Text)) && (!HasChat || !String.IsNullOrWhiteSpace(Dialogue));
             }
         }
 
@@ -68,8 +94,9 @@ namespace DailyNote
 
         internal void UpdateDisplay(Workspace w, string match = null)
         {
+            ParentRoot = w.BuildParent == null ? null : w.BuildParent.Root;
             LocalTitle = w.Titles.Contains(match) ? match : w.Caption;
-            LocalKind = w.Kind;
+            LocalKind = w.BuildParent == null ? w.Kind : "关联工程 · " + w.Label;
             if (HasChat && ChatIds != null && ChatIds.Length > 0)
             {
                 var chosen = w.Chats.Where(e => ChatIds.Contains(e.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
@@ -88,6 +115,12 @@ namespace DailyNote
             var copy = (ImportItem)MemberwiseClone();
             copy.ChatIds = ChatIds == null ? null : (string[])ChatIds.Clone();
             return copy;
+        }
+
+        // Only the verified parent path joins directories, never the sidebar title.
+        internal static IEnumerable<IGrouping<string, ImportItem>> Projects(IEnumerable<ImportItem> items)
+        {
+            return items.GroupBy(s => s.ProjectRoot, StringComparer.OrdinalIgnoreCase);
         }
 
         internal static List<ImportItem> Clone(IEnumerable<ImportItem> a)
@@ -166,10 +199,40 @@ namespace DailyNote
             return Hash(key);
         }
 
+        // Also recognize the date + project identity before the new root has
+        // been added to settings. A leaf name alone never grants access.
+        static IEnumerable<string> Keys(string path)
+        {
+            yield return ExactKey(path);
+            yield return Key(path);
+            string suffix = WorkspaceLocation.ProjectSuffix(path);
+            if (suffix.Contains("\\"))
+                yield return Hash(@"CODEX\" + suffix.ToUpperInvariant());
+        }
+
+        // Do not transfer a bare folder name between drives. Check any matching
+        // old exclusions against the actual junction target, including flat roots.
+        static IEnumerable<string> ProjectKeys(string path, HashSet<string> existing)
+        {
+            foreach (var id in Keys(path)) yield return id;
+            string suffix = WorkspaceLocation.ProjectSuffix(path);
+            if (suffix == "") yield break;
+            foreach (var root in WorkspaceScanner.Roots())
+            {
+                string old = Path.Combine(root, suffix);
+                if (String.Equals(old, path, StringComparison.OrdinalIgnoreCase)) continue;
+                // The portable key is identical across roots. Check the extra
+                // absolute identity too, for exclusions created by older versions.
+                if (!existing.Contains(ExactKey(old)) && !existing.Contains(Key(old))) continue;
+                if (String.Equals(WorkspaceLocation.MovedTo(old), path, StringComparison.OrdinalIgnoreCase))
+                    foreach (var id in Keys(old)) yield return id;
+            }
+        }
+
         readonly Dictionary<string, bool> memo = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         internal bool Direct(string path)
         {
-            return ids.Count > 0 && (ids.Contains(ExactKey(path)) || ids.Contains(Key(path)));
+            return ids.Count > 0 && ProjectKeys(path, ids).Any(ids.Contains);
         }
 
         internal bool Blocked(string path)
@@ -201,11 +264,7 @@ namespace DailyNote
                     throw new IOException("排除清单不可读。");
                 bool externalChange = !ids.SetEquals(fresh.ids);
                 var copy = new HashSet<string>(fresh.ids);
-                foreach (string id in new[]
-                {
-                    Key(path),
-                    ExactKey(path)
-                })
+                foreach (string id in exclude ? Keys(path) : ProjectKeys(path, fresh.ids))
                 {
                     if (exclude)
                         copy.Add(id);
@@ -245,6 +304,7 @@ namespace DailyNote
 
         internal string Kind = "";
         internal bool HasBuild;
+        internal Workspace BuildParent;
         internal bool HasTitle
         {
             get
@@ -303,6 +363,8 @@ namespace DailyNote
                     title = "有多条候选对话时可按标题选择，只读取已选内容。\n" + title;
                 if (Chats.Count > 0)
                     title += "\n候选对话 " + Chats.Count + " 个，勾选后按消息时间核对。";
+                if (MissingDirectory)
+                    title += "\n原工程目录不存在，仅可选择本机对话。";
                 if (Kind == "FPGA 构建")
                     title += "\n根据多份同名、同大小且修改时间接近的实现报告推断关联。请核对后单独勾选。";
                 if (Kind == "迁移目录")
@@ -311,18 +373,26 @@ namespace DailyNote
             }
         }
 
-        internal bool Hidden, Partial, Manual;
+        internal bool Hidden, Partial, Manual, MissingDirectory;
+        internal bool CanReadDirectoryOrChat
+        {
+            get { return WorkspaceScanner.AllowedRoot(Root, MissingDirectory); }
+        }
         internal DateTime Day;
         internal DateTime? Since;
         internal DateTime Start { get { return Since ?? Day; } }
         internal List<ChangedFile> Files = new List<ChangedFile>();
+        internal int MatchedFiles;
+        internal int FileCount { get { return Math.Max(MatchedFiles, Files.Count); } }
+        internal bool Sampled { get { return FileCount > Files.Count; } }
+        internal DateTime LastFile;
         internal DateTime Latest
         {
             get
             {
                 DateTime file = Files.Count == 0 ? DateTime.MinValue : Files.Max(x => x.When);
                 DateTime chat = Chats.Count == 0 ? DateTime.MinValue : Chats.Max(x => x.LocalActivity);
-                return file > chat ? file : chat;
+                return new[] { file, LastFile, chat }.Max();
             }
         }
 
@@ -334,7 +404,7 @@ namespace DailyNote
                     return "已排除，不读取文件";
                 if (!CanRead)
                     return Partial ? "无法读取部分目录" : "所选日期没有可用改动或对话";
-                return Latest.ToString("MM/dd HH:mm") + " 更新" + (Partial ? " · 部分跳过" : "");
+                return Latest.ToString("MM/dd HH:mm") + " 更新" + (Partial ? " · 部分跳过" : Sampled ? " · 择优摘录" : "");
             }
         }
     }
@@ -347,27 +417,31 @@ namespace DailyNote
         static readonly Regex denied = new Regex(@"(?i)(?:^\.|credential|secret|passwd|password|api[-_]?key|access[_-]?token|cookie|\.env\b|id_rsa|keyring|private[_-]?key|\.pem|\.pfx|\.kdbx|(?:^|[._-])(?:auth|login|session|history|config|prompt|settings|token|tokens|profile|key|account)(?:$|[._-])|^templates\.json$|^agents\.md|^skill\.md|机密|密码|私钥|密钥|凭据|通讯录|账单|隐私|个人资料|敏感|电话簿|私密|保密)", RegexOptions.Compiled);
         static readonly Regex dependency = new Regex(@"(?i)(\.runs|\.cache|\.gen|\.sim|\.srcs/ip|\.hw|\.ip_user_files|\.sdk|\.tmp|\.dist-info|\.egg-info|\.bak|\.data|\.xil|\.libs|[-_]cache|\.venv.*)$", RegexOptions.Compiled);
         static readonly Regex high = new Regex(@"(?i)summary|结论|交付|复盘|进度|报告|验证|对比|测试|验收|变更|排查|设计说明|使用说明|checklist|verified|metrics|results?|(?:^|_)report|review|_zh\b|readme|timing|changelog|recovery_checks|audit|route\.rpt", RegexOptions.Compiled);
-        internal static string[] Roots()
+        static readonly string[] defaults = FindDefaults();
+
+        static string[] FindDefaults()
         {
-#if QA
-            return new[]
-            {
-                Path.Combine(Environment.CurrentDirectory, "fixture-workspaces"),
-                Path.Combine(Environment.CurrentDirectory, "migrated-workspaces")
-            };
-#else
-            string extra = Preferences.Current.WorkspaceRoot;
             var known = new List<string>();
-            if (!String.IsNullOrWhiteSpace(extra))
-                known.Add(extra);
+#if QA
+            known.Add(Path.Combine(Environment.CurrentDirectory, "fixture-workspaces"));
+            known.Add(Path.Combine(Environment.CurrentDirectory, "migrated-workspaces"));
+#else
             string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!String.IsNullOrWhiteSpace(docs))
                 known.Add(Path.Combine(docs, "Codex"));
             if (!String.IsNullOrWhiteSpace(home))
                 known.Add(Path.Combine(home, "Documents", "Codex"));
-            return known.Where(x => Regex.IsMatch(x, @"^[a-zA-Z]:\\")).Select(x => Path.GetFullPath(x).TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 #endif
+            return known.Where(x => Regex.IsMatch(x, @"^[a-zA-Z]:\\")).Select(x => Path.GetFullPath(x).TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        internal static IEnumerable<string> DefaultRoots { get { return defaults; } }
+        internal static string[] Roots()
+        {
+            var extra = Preferences.Current.WorkspaceRoots;
+            if (extra.Length == 0) return defaults;
+            return defaults.Concat(extra).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         internal static bool SafeDirectory(DirectoryInfo d)
@@ -375,12 +449,11 @@ namespace DailyNote
             return d.Exists && (d.Attributes & (FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Hidden)) == 0 && !d.Name.StartsWith(".") && !skip.Contains(d.Name) && !dependency.IsMatch(d.Name) && !denied.IsMatch(d.Name);
         }
 
-        internal static bool AllowedRoot(string root)
+        internal static bool AllowedRoot(string root, bool missing = false)
         {
-            if (!Regex.IsMatch(root, @"^[a-zA-Z]:\\") || root.Length <= 3)
-                return false;
+            if (!WorkspaceLocation.PlainPath(root, missing)) return false;
             var d = new DirectoryInfo(root);
-            if (!SafeDirectory(d))
+            if (missing ? !Discoverable(root) : !SafeDirectory(d))
                 return false;
             var forbidden = new[]
             {
@@ -391,10 +464,10 @@ namespace DailyNote
             };
             if (forbidden.Concat(Roots()).Any(x => x.Equals(d.FullName.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
                 return false;
-            if (Regex.IsMatch(d.Name, @"^20\d\d-\d\d-\d\d$") && d.Parent != null && Roots().Contains(d.Parent.FullName, StringComparer.OrdinalIgnoreCase))
+            if (WorkspaceLocation.IsDateFolder(d.Name) && d.Parent != null && Roots().Contains(d.Parent.FullName, StringComparer.OrdinalIgnoreCase))
                 return false;
             for (var p = d.Parent; p != null && p.Parent != null; p = p.Parent)
-                if ((p.Attributes & FileAttributes.ReparsePoint) != 0 || skip.Contains(p.Name) || denied.IsMatch(p.Name))
+                if (skip.Contains(p.Name) || denied.IsMatch(p.Name))
                     return false;
             return true;
         }
@@ -406,7 +479,7 @@ namespace DailyNote
                 var folder = new DirectoryInfo(root);
                 if (!SafeDirectory(folder))
                     return new DirectoryInfo[0];
-                return folder.EnumerateDirectories().Where(SafeDirectory).ToArray();
+                return folder.EnumerateDirectories().ToArray();
             }
             catch
             {
@@ -414,19 +487,56 @@ namespace DailyNote
             }
         }
 
-        static IEnumerable<string> ListProjects()
+        static string ProjectPath(DirectoryInfo folder)
         {
-            foreach (var root in Roots())
+            if (SafeDirectory(folder)) return folder.FullName;
+            return (folder.Attributes & FileAttributes.ReparsePoint) != 0
+                ? WorkspaceLocation.MovedTo(folder.FullName) : null;
+        }
+
+        static IEnumerable<string> ListProjects(CancellationToken token)
+        {
+            foreach (var root in Roots().Where(Preferences.ValidRoot))
                 foreach (var d in Folders(root))
                 {
-                    if (Regex.IsMatch(d.Name, @"^20\d\d-\d\d-\d\d$"))
+                    token.ThrowIfCancellationRequested();
+                    if (WorkspaceLocation.IsDateFolder(d.Name))
                     {
-                        foreach (var w in Folders(d.FullName))
-                            yield return w.FullName;
+                        if (!SafeDirectory(d)) continue;
+                        foreach (var child in Folders(d.FullName))
+                        {
+                            token.ThrowIfCancellationRequested();
+                            string project = ProjectPath(child);
+                            if (project != null) yield return project;
+                        }
                     }
                     else
-                        yield return d.FullName;
+                    {
+                        string project = ProjectPath(d);
+                        if (project != null) yield return project;
+                    }
                 }
+        }
+
+        // Only the recorded project itself is a candidate. Never enumerate other
+        // directories on a newly discovered drive, or broaden a cwd to its parent.
+        internal static bool Discoverable(string folder)
+        {
+            try
+            {
+                if (String.IsNullOrEmpty(folder) || folder.Length < 4 || folder.IndexOf(':', 2) >= 0) return false;
+                if (!WorkspaceLocation.LocalDrive(folder)) return false;
+                string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (home.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+                var dir = new DirectoryInfo(folder);
+                if (WorkspaceLocation.IsDateFolder(dir.Name)) return false;
+                for (var p = dir; p.Parent != null; p = p.Parent)
+                    if (p.Name.StartsWith(".") || skip.Contains(p.Name) || denied.IsMatch(p.Name)) return false;
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (ArgumentException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         internal static List<Workspace> Scan(DateTime day, IEnumerable<string> manual, PrivateFolders privacy, CancellationToken token, DateTime? since = null)
@@ -435,20 +545,43 @@ namespace DailyNote
             var added = new HashSet<string>(manual, StringComparer.OrdinalIgnoreCase);
             if (privacy.Broken)
                 throw new InvalidOperationException("排除清单无法读取，扫描已停止。");
-            foreach (string root in added.Concat(ListProjects()).Distinct(StringComparer.OrdinalIgnoreCase))
+            token.ThrowIfCancellationRequested();
+            var index = TitleIndex.Discover(token);
+            var indexed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in index.GroupBy(e => e.Root, StringComparer.OrdinalIgnoreCase))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!Discoverable(group.Key)) continue;
+                // Dated Codex projects may have new files even when the last
+                // discussion predates this report. Other locations need activity.
+                if (!WorkspaceLocation.ProjectSuffix(group.Key).Contains("\\") &&
+                    !group.Any(e => TitleIndex.ActiveSince(e, since ?? day))) continue;
+                string target = WorkspaceLocation.MovedTo(group.Key);
+                if (target != null)
+                {
+                    foreach (var entry in group)
+                    {
+                        entry.IndexRoot = group.Key;
+                        entry.Root = target;
+                    }
+                }
+                indexed.Add(target ?? group.Key);
+            }
+            foreach (string root in added.Concat(ListProjects(token)).Concat(indexed).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    if (!AllowedRoot(root))
-                        continue;
+                    bool missing = !AllowedRoot(root);
+                    if (missing && (!indexed.Contains(root) || !AllowedRoot(root, true))) continue;
                     bool custom = added.Contains(root);
                     // Keep an active conversation even for an empty project or the folder
                     // containing this program. Do not mine our own binaries and test data.
-                    var w = (!custom && AppDomain.CurrentDomain.BaseDirectory.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) ? new Workspace
+                    var w = missing || (!custom && AppDomain.CurrentDomain.BaseDirectory.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) ? new Workspace
                     {
                         Root = root,
                         Label = Path.GetFileName(root),
+                        MissingDirectory = missing,
                         Day = day.Date, Since = since,
                         Hidden = privacy.Blocked(root)
                     }
@@ -470,8 +603,22 @@ namespace DailyNote
                 }
             }
 
-            TitleIndex.Attach(result, token);
+            TitleIndex.Assign(result, index, token);
             return result.Where(x => x.Hidden || x.Manual || x.CanRead).OrderByDescending(x => x.Manual).ThenByDescending(x => x.Latest).ThenBy(x => x.Root).ToList();
+        }
+
+        // Count every eligible file, but bound retained metadata independently per
+        // day. A deliverable encountered late can still displace earlier noise.
+        const int KeepPerDay = 4096;
+        static List<ChangedFile> BestFiles(List<ChangedFile> candidates)
+        {
+            // Reserve a few entries for build recognition. Even thousands of
+            // build outputs must not crowd actual deliverables out of the list.
+            var markers = candidates.Where(TitleIndex.BuildEvidence)
+                .GroupBy(f => f.Ext == "rpt" ? f.Name : f.Ext, StringComparer.OrdinalIgnoreCase)
+                .SelectMany(group => group.OrderByDescending(f => f.When).Take(16));
+            return markers.Union(candidates.OrderByDescending(f => f.Score).ThenByDescending(f => f.When))
+                .Take(KeepPerDay).ToList();
         }
 
         internal static Workspace Inspect(string root, DateTime day, PrivateFolders privacy, CancellationToken token, DateTime? since = null)
@@ -489,35 +636,24 @@ namespace DailyNote
                 return w;
             var todo = new Queue<DirectoryInfo>();
             todo.Enqueue(info);
-            int seen = 0, dirs = 0;
+            int seen = 0;
+            var days = new Dictionary<DateTime, List<ChangedFile>>();
+            var cutoff = DateTime.Now.AddMinutes(1);
             var end = day.Date.AddDays(1);
             while (todo.Count > 0)
             {
                 token.ThrowIfCancellationRequested();
-                if (++dirs > 5500 || seen > 80000 || w.Files.Count > 6000)
-                {
-                    w.Partial = true;
-                    break;
-                }
-
                 var folder = todo.Dequeue();
                 try
                 {
                     if (!SafeDirectory(folder) || privacy.Blocked(folder.FullName))
                         continue;
-                    var children = folder.GetFileSystemInfos();
-                    if (children.Any(c => c.Name.Equals("pyvenv.cfg", StringComparison.OrdinalIgnoreCase) || c.Name.EndsWith(".dist-info", StringComparison.OrdinalIgnoreCase)))
-                        continue;
-                    foreach (var item in children)
+                    if (folder.EnumerateFileSystemInfos("pyvenv.cfg").Any() ||
+                        folder.EnumerateFileSystemInfos("*.dist-info").Any()) continue;
+                    foreach (var item in folder.EnumerateFileSystemInfos())
                     {
-                        if ((++seen & 511) == 0)
+                        if ((++seen & 255) == 0)
                             token.ThrowIfCancellationRequested();
-                        if (seen > 80000 || w.Files.Count > 6000)
-                        {
-                            w.Partial = true;
-                            break;
-                        }
-
                         if ((item.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Offline)) != 0)
                             continue;
                         var d = item as DirectoryInfo;
@@ -529,7 +665,7 @@ namespace DailyNote
                         }
 
                         var f = item as FileInfo;
-                        if (f == null || f.LastWriteTime < w.Start || f.LastWriteTime >= end || f.LastWriteTime > DateTime.Now.AddMinutes(1) || f.Length == 0 || denied.IsMatch(f.Name) || f.Name.StartsWith("~") || f.Name.EndsWith(".min.js", StringComparison.OrdinalIgnoreCase))
+                        if (f == null || f.LastWriteTime < w.Start || f.LastWriteTime >= end || f.LastWriteTime > cutoff || f.Length == 0 || denied.IsMatch(f.Name) || f.Name.StartsWith("~") || f.Name.EndsWith(".min.js", StringComparison.OrdinalIgnoreCase))
                             continue;
                         if (Regex.IsMatch(f.Name, @"(?i)(^|[_.-])(chat|conversations?|session|history|emails?|messages?|private|contact|passwords?|address|rollout|settings)([_.-]|$)|聊天|对话记录|联系人|人员名单|凭证|收款|身份证|护照|银行|薪资|工资|个人信息|邮件|手机号"))
                             continue;
@@ -559,7 +695,15 @@ namespace DailyNote
                             score -= 60;
                         if (Regex.IsMatch(ext, "^(?:png|jpg|jpeg|svg)$"))
                             score = -30;
-                        w.Files.Add(new ChangedFile { PathName = f.FullName, Rel = rel, Name = f.Name, Ext = ext, When = f.LastWriteTime, Group = group, Size = f.Length, Score = score });
+                        var date = f.LastWriteTime.Date;
+                        List<ChangedFile> candidates;
+                        if (!days.TryGetValue(date, out candidates))
+                            days[date] = candidates = new List<ChangedFile>();
+                        w.MatchedFiles++;
+                        if (w.LastFile < f.LastWriteTime) w.LastFile = f.LastWriteTime;
+                        candidates.Add(new ChangedFile { PathName = f.FullName, Rel = rel, Name = f.Name, Ext = ext, When = f.LastWriteTime, Group = group, Size = f.Length, Score = score });
+                        if (candidates.Count >= KeepPerDay * 2)
+                            days[date] = BestFiles(candidates);
                     }
                 }
                 catch (IOException)
@@ -572,6 +716,9 @@ namespace DailyNote
                 }
             }
 
+            token.ThrowIfCancellationRequested();
+            foreach (var candidates in days.Values)
+                w.Files.AddRange(candidates.Count > KeepPerDay ? BestFiles(candidates) : candidates);
             return w;
         }
 

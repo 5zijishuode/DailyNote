@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using Microsoft.Win32;
 
 namespace DailyNote
@@ -36,7 +35,7 @@ namespace DailyNote
             blocked = reason;
             sample = values.All(String.IsNullOrWhiteSpace);
             fields = sample ? new[] { "整理客户回访记录，更新了常见问题清单。", "核对未回复的问题，跟进负责人反馈。", "请运营同事确认下周活动时间。" } : values;
-            View = (Window)XamlReader.Parse(Assets.Read("Templates.xaml").Replace("日报模板", source.Weekly ? "周报模板" : "日报模板"));
+            View = Assets.CreateWindow(Assets.Read("Templates.xaml").Replace("日报模板", source.Weekly ? "周报模板" : "日报模板"));
             var area = SystemParameters.WorkArea;
             View.MinHeight = Math.Min(View.MinHeight, area.Height - 12);
             View.MinWidth = Math.Min(View.MinWidth, area.Width - 12);

@@ -8,12 +8,12 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$version = '1.2.0'
+$version = '1.2.1'
 $common = @(
     'LICENSE', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md',
     'docs/SETUP.md', 'docs/images/editor.png', 'docs/images/api.png', 'docs/images/sources.png',
     'docs/images/conversations.png', 'docs/images/templates.png',
-    'docs/images/weekly.png', 'docs/images/week-card.png', 'docs/images/week-picker.png', 'CODE_SIGNING.md'
+    'docs/images/linked.png', 'docs/images/weekly.png', 'docs/images/week-card.png', 'docs/images/week-picker.png', 'CODE_SIGNING.md'
 )
 $source = $common + @(
     '.editorconfig', '.gitattributes', '.gitignore', '.github/PULL_REQUEST_TEMPLATE.md',
@@ -22,10 +22,10 @@ $source = $common + @(
     'DailyNote.csproj', 'src/app.manifest', 'src/App.cs', 'src/AssemblyInfo.cs',
     'src/ChatChoice.cs', 'src/ChatChoice.xaml', 'src/Conversation.cs', 'src/Core.cs', 'src/DailyNote.ico', 'src/DraftFiles.cs',
     'src/Feishu.cs', 'src/Feishu.xaml', 'src/Feishu.cjs',
-    'src/Evidence.cs', 'src/Float.xaml', 'src/OpenAiClient.cs', 'src/Picker.cs',
-    'src/Period.cs', 'src/WeekImage.cs', 'src/Picker.xaml', 'src/Preferences.cs', 'src/schema.json', 'src/Settings.cs',
-    'src/Settings.xaml', 'src/TitleIndex.cs', 'src/Window.xaml', 'src/Templates.xaml', 'src/Layouts.cs', 'src/TemplateEditor.cs', 'src/Workspaces.cs',
-    'src/writing.txt', 'tests/ChatTests.cs', 'tests/ReleaseTests.cs', 'tests/TemplateTests.cs', 'tests/WeekTests.cs', 'tests/Tests.cs'
+    'src/Evidence.cs', 'src/FileMaterial.cs', 'src/Float.xaml', 'src/OpenAiClient.cs', 'src/Picker.cs',
+    'src/Period.cs', 'src/WeekImage.cs', 'src/Picker.xaml', 'src/Controls.xaml', 'src/Preferences.cs', 'src/schema.json', 'src/Settings.cs',
+    'src/Settings.xaml', 'src/TitleIndex.cs', 'src/Window.xaml', 'src/Templates.xaml', 'src/Layouts.cs', 'src/TemplateEditor.cs', 'src/Workspaces.cs', 'src/WorkspaceLocation.cs',
+    'src/writing.txt', 'tests/ChatTests.cs', 'tests/ReleaseTests.cs', 'tests/TemplateTests.cs', 'tests/WeekTests.cs', 'tests/LinkedTests.cs', 'tests/DiscoveryTests.cs', 'tests/Tests.cs'
 )
 
 function Test-ReleaseFile([string]$Root, [string]$Name) {

@@ -12,7 +12,7 @@ namespace DailyNote
 {
     internal sealed class SidebarEntry
     {
-        internal string Root, Title, Id, Rollout;
+        internal string Root, Title, Id, Rollout, IndexRoot;
         internal long Updated;
         internal bool Pinned;
         internal DateTime LocalActivity
@@ -124,7 +124,8 @@ namespace DailyNote
                 if (path.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))
                 {
                     string rel = path.Substring(root.Length + 1);
-                    if (Regex.IsMatch(rel, @"^20\d\d-\d\d-\d\d\\[^\\]+$") && !Regex.IsMatch(Path.GetFileName(rel), @"(?i)^(?:new[-_ ]?chat|untitled|新对话|新聊天)(?:[-_ ]?\d+)?$"))
+                    if (WorkspaceLocation.IsDateFolder(Path.GetDirectoryName(rel) ?? "") &&
+                        !Regex.IsMatch(Path.GetFileName(rel), @"(?i)^(?:new[-_ ]?chat|untitled|新对话|新聊天)(?:[-_ ]?\d+)?$"))
                         return rel;
                 }
 
@@ -141,11 +142,25 @@ namespace DailyNote
 
         internal static List<SidebarEntry> ReadFile(string path, IEnumerable<Workspace> targets, CancellationToken token)
         {
-            var result = new List<SidebarEntry>();
             var folders = new HashSet<string>(targets.Where(w => !w.Hidden).Select(w => Normalize(w.Root)).Where(x => x.Length > 0), Ci);
-            var aliases = new HashSet<string>(folders.Select(Portable).Where(s => s.Length > 0), Ci);
-            if (folders.Count == 0 || !File.Exists(path))
-                return result;
+            if (folders.Count == 0) return new List<SidebarEntry>();
+            return ReadIndex(path, folders, token);
+        }
+
+        // Discovery reads the local thread index once, without opening any conversation.
+        internal static List<SidebarEntry> Discover(CancellationToken token)
+        {
+            try { return ReadIndex(DatabasePath(), null, token); }
+            catch (OperationCanceledException) { throw; }
+            catch (IOException) { return new List<SidebarEntry>(); }
+            catch (UnauthorizedAccessException) { return new List<SidebarEntry>(); }
+        }
+
+        static List<SidebarEntry> ReadIndex(string path, HashSet<string> folders, CancellationToken token)
+        {
+            var aliases = folders == null ? null : new HashSet<string>(folders.Select(Portable).Where(s => s.Length > 0), Ci);
+            var result = new List<SidebarEntry>();
+            if (!File.Exists(path)) return result;
             IntPtr db = IntPtr.Zero;
             try
             {
@@ -181,10 +196,10 @@ namespace DailyNote
                 Read(db, sql, token, s =>
                 {
                     var cwd = Normalize(Column(s, 0));
-                    if (cwd == "" || (!folders.Contains(cwd) && !aliases.Contains(Portable(cwd))))
+                    if (cwd == "" || (folders != null && !folders.Contains(cwd) && !aliases.Contains(Portable(cwd))))
                         return;
                     var name = Clean(Column(s, 1));
-                    bool exact = folders.Contains(cwd);
+                    bool exact = folders == null || folders.Contains(cwd);
                     result.Add(new SidebarEntry { Root = cwd, Title = name, Updated = Math.Max(sqlite3_column_int64(s, 2), sqlite3_column_int64(s, 6)), Pinned = sqlite3_column_int64(s, 3) > 0, Id = exact ? Column(s, 4) : "", Rollout = exact ? Normalize(Column(s, 5)) : "" });
                 });
             }
@@ -251,6 +266,12 @@ namespace DailyNote
             }
         }
 
+        internal static bool ActiveSince(SidebarEntry e, DateTime start)
+        {
+            return !String.IsNullOrEmpty(e.Id) && !String.IsNullOrEmpty(e.Rollout) &&
+                ((e.LocalActivity.Date >= start && e.LocalActivity.Date <= DateTime.Today) || Conversation.MetadataSince(e, start));
+        }
+
         internal static void Assign(List<Workspace> projects, IEnumerable<SidebarEntry> rows, CancellationToken token)
         {
             var groups = rows.Where(e => !String.IsNullOrWhiteSpace(e.Title)).GroupBy(e => Normalize(e.Root), Ci).Where(g => g.Key.Length > 0).ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.Pinned).ThenByDescending(r => r.Updated).Select(r => Clean(r.Title)).Where(n => n.Length > 0).Distinct(Ci).ToList(), Ci);
@@ -264,19 +285,19 @@ namespace DailyNote
                 w.Chats.Clear();
                 w.Kind = "";
                 w.HasBuild = false;
+                w.BuildParent = null;
                 if (w.Hidden)
                     continue;
                 string root = Normalize(w.Root);
-                // A drive migration or inferred build match can supply a label only.
-                // The conversation itself must belong to this precise workspace.
+                // Migrated labels and inferred build groups never confer read access.
+                // A conversation must belong to this precise workspace.
                 if (w.Day != DateTime.MinValue)
                 {
                     foreach (var e in chatRows[root].OrderByDescending(x => x.Updated).GroupBy(x => x.Id, Ci).Select(g => g.First()))
                     {
                         // A thread active after the end may still have older turns in range.
                         // Never inspect its messages until the user explicitly selects it.
-                        if ((e.LocalActivity.Date >= w.Start && e.LocalActivity.Date <= DateTime.Today)
-                            || Conversation.MetadataSince(e, w.Start))
+                        if (ActiveSince(e, w.Start))
                             w.Chats.Add(e);
                     }
                 }
@@ -302,6 +323,11 @@ namespace DailyNote
         // inferred link only with four independent matching implementation reports,
         // a nearby build timestamp and a single possible titled source. Do not open files.
         static readonly HashSet<string> reports = new HashSet<string>(new[] { "timing.rpt", "usage.rpt", "drc.rpt", "pins.rpt", "route.rpt", "utilization.rpt", "timing_summary.rpt" }, Ci);
+        internal static bool BuildEvidence(ChangedFile file)
+        {
+            return file.Ext == "bit" || file.Ext == "xpr" || (reports.Contains(file.Name) && file.Size >= 512);
+        }
+
         static void InferBuilds(List<Workspace> projects, CancellationToken token)
         {
             var sources = projects.Where(w => w.HasTitle && w.Titles.Count == 1).Select(w => new { Work = w, Reports = w.Files.Where(f => reports.Contains(f.Name) && f.Size >= 512 && Regex.IsMatch(f.Rel ?? "", @"(?i)^outputs?/")).ToList() }).Where(w => w.Reports.Count >= 4).ToList();
@@ -320,8 +346,9 @@ namespace DailyNote
                 })).Take(2).ToArray();
                 if (matches.Length == 1)
                 {
-                    matches[0].Work.HasBuild = true;
-                    w.Titles.Add(matches[0].Work.Caption);
+                    w.BuildParent = matches[0].Work;
+                    w.BuildParent.HasBuild = true;
+                    w.Titles.Add(w.BuildParent.Caption);
                     w.Kind = "FPGA 构建";
                 }
             }

@@ -139,6 +139,7 @@ namespace DailyNote
                 Width = Math.Min(820, SystemParameters.WorkArea.Width - 26), Height = Math.Min(900, SystemParameters.WorkArea.Height - 28),
                 MinWidth = 530, MinHeight = 350, FontFamily = owner.FontFamily, FontSize = 14, Background = Brushes.White
             };
+            Assets.ApplyTheme(win);
             var dock = new DockPanel();
             var header = new DockPanel { Margin = new Thickness(20, 15, 20, 15) };
             var chart = new CheckBox { Content = "显示每日素材图", IsChecked = bins.Sum() > 0, IsEnabled = bins.Sum() > 0,

@@ -353,15 +353,14 @@ namespace DailyNote
         }
 
         // Capture recent machine-readable checks even when the main review page predates them.
-        static string LatestChecks(Workspace w, List<ChangedFile> all, PrivateFolders privacy, CancellationToken token)
+        static void LatestChecks(Workspace w, List<ChangedFile> all, PrivateFolders privacy, CancellationToken token, FileMaterial material)
         {
-            var b = new StringBuilder();
             DateTime published = all.Where(f => new[] { "xlsx", "docx", "htm", "html", "md", "pdf" }.Contains(f.Ext) && f.Score >= 70).Select(f => f.When).DefaultIfEmpty(w.Start).Max();
             int captured = 0;
             foreach (var f in all.Where(f => f.Ext == "json" && f.When > published && f.Size <= 260000 && Regex.IsMatch(f.Rel, @"(?i)(^|/)(measure(?:ments?)?|results?|checks?|tests?|evidence|analysis|review|proof|validation|reports?)/|(?:[_.-]|^)(?:home|ack|recovery|status|test|result|audit|final|summary|validation|verified)(?:[_.-]|$)")).OrderByDescending(f => f.When).Take(14))
             {
                 token.ThrowIfCancellationRequested();
-                if (captured >= 6 || b.Length > 2400)
+                if (captured >= 6 || material.Length > 2400)
                     break;
                 try
                 {
@@ -448,9 +447,7 @@ namespace DailyNote
                     string line = Safe(String.Join("  ", data));
                     if (line.Length == 0)
                         continue;
-                    if (captured == 0)
-                        b.AppendLine("【较新的检查记录】先后顺序按文件更新时间排列，仅代表所列检查的范围。");
-                    b.AppendLine("[" + f.When.ToString("yyyy-MM-dd HH:mm:ss") + " " + Shorten(Safe(f.Rel), 76) + "] " + Shorten(line, 700));
+                    material.Add(f, "[" + f.When.ToString("yyyy-MM-dd HH:mm:ss") + " " + Shorten(Safe(f.Rel), 76) + "] ", Shorten(line, 700), true);
                     captured++;
                 }
                 catch (Exception ex)
@@ -459,8 +456,6 @@ namespace DailyNote
                         throw;
                 }
             }
-
-            return b.ToString();
         }
 
         // A missing source is never populated by reading another folder. Toggling
@@ -468,7 +463,7 @@ namespace DailyNote
         internal static ImportItem ReadSources(Workspace w, PrivateFolders privacy, CancellationToken token, bool files, bool chat, ImportItem keep = null, string[] chatIds = null)
         {
             token.ThrowIfCancellationRequested();
-            if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !WorkspaceScanner.AllowedRoot(w.Root))
+            if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !w.CanReadDirectoryOrChat)
                 throw new InvalidOperationException();
             if (keep != null && (!privacy.CanSend(keep) || !String.Equals(keep.Root, w.Root, StringComparison.OrdinalIgnoreCase) || keep.Day != w.Day || keep.Start != w.Start))
                 throw new InvalidDataException();
@@ -520,17 +515,18 @@ namespace DailyNote
                 }
             }
 
-            if (files)
+            if (files && w.MissingDirectory)
+                warnings.Add("原工程目录已不存在，已跳过文件摘录。");
+            else if (files)
             {
                 if (keep != null && keep.HasFiles)
                 {
-                    item.Text = keep.Text;
-                    item.ChangedFiles = keep.ChangedFiles;
+                    item.KeepFiles(keep);
                 }
                 else
                     try
                     {
-                        item.Text = Make(w, privacy, token).Text;
+                        item.KeepFiles(Make(w, privacy, token));
                     }
                     catch (OperationCanceledException)
                     {
@@ -557,30 +553,27 @@ namespace DailyNote
                 .SelectMany(day => day.GroupBy(x => x.Group).Select((g, i) => new { Group = g, Index = i }))
                 .OrderBy(x => x.Index).ThenByDescending(x => x.Group.Max(f => f.Score))
                 .ThenByDescending(x => x.Group.Max(f => f.When)).Take(12).Select(x => x.Group).ToList();
-            var b = new StringBuilder();
-            b.Append(LatestChecks(w, all, privacy, token));
-            var index = new StringBuilder();
+            var material = new FileMaterial();
+            LatestChecks(w, all, privacy, token, material);
             var entries = new List<Queue<ChangedFile>>();
             foreach (var group in groups)
             {
                 token.ThrowIfCancellationRequested();
                 var docs = group.Where(f => !WorkspaceScanner.Code.Contains(f.Ext) && f.Score >= 0).Take(8).ToArray();
                 var paths = group.Where(f => WorkspaceScanner.Code.Contains(f.Ext)).Take(6).ToArray();
-                var names = docs.Concat(paths).Select(f => Shorten(Safe(f.Name), 68)).Where(n => n.Length > 0).Distinct().ToList();
-                if (names.Count > 0)
-                    index.AppendLine("【" + Period.Iso(group.First().When) + "  " + Safe(group.Key) + "】修改文件节选  " + Shorten(String.Join("、", names), 340));
+                material.AddNames("【" + Period.Iso(group.First().When) + "  " + Safe(group.Key) + "】修改文件节选  ", docs.Concat(paths));
                 entries.Add(new Queue<ChangedFile>(group.Where(f => Size(f) > 0).Take(30)));
             }
 
             int read = 0, skipped = 0;
             var seen = new HashSet<string>();
-            int max = Limit - index.Length - 70;
-            for (int round = 0; round < 30 && read < 56 && b.Length < max - 200; round++)
+            int max = Limit - material.IndexLength - 70;
+            for (int round = 0; round < 30 && read < 56 && material.Length < max - 200; round++)
             {
                 foreach (var queue in entries)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (b.Length > max - 200 || read >= 56)
+                    if (material.Length > max - 200 || read >= 56)
                         break;
                     if (queue.Count == 0)
                         continue;
@@ -593,7 +586,7 @@ namespace DailyNote
                             continue;
                         }
 
-                        int budget = Math.Min(Size(f), max - b.Length - 130);
+                        int budget = Math.Min(Size(f), max - material.Length - 130);
                         if (w.Start < w.Day && round == 0) budget = Math.Min(budget, Math.Max(150, max / groups.Count - 130));
                         if (budget < 80)
                             continue;
@@ -602,12 +595,13 @@ namespace DailyNote
                         if (f.Ext == "rpt" && f.Score < 60 && !Regex.IsMatch(f.Name, @"(?i)drc|usage|utilization"))
                             continue;
                         read++;
-                        string excerpt = Extract(f, budget);
+                        // Compare the same bounded extract even when the per-day layout grants less room.
+                        string excerpt = Extract(f, Size(f));
                         if (excerpt.Length < 2 || !seen.Add(excerpt))
                             continue;
                         string kind = WorkspaceScanner.Code.Contains(f.Ext) ? "（符号名）" : "";
-                        b.AppendLine("\n[" + f.When.ToString("yyyy-MM-dd HH:mm") + "  " + Shorten(Safe(f.Rel), 80) + kind + "]");
-                        b.AppendLine(Shorten(excerpt, budget));
+                        material.Add(f, "\n[" + f.When.ToString("yyyy-MM-dd HH:mm") + "  " + Shorten(Safe(f.Rel), 80) + kind + "]" + Environment.NewLine,
+                            Shorten(HeadTail(excerpt, budget), budget), false, excerpt);
                     }
                     catch (Exception ex)
                     {
@@ -618,20 +612,18 @@ namespace DailyNote
                 }
             }
 
-            if (index.Length > 0)
-                b.AppendLine().Append(index);
-            if (w.Partial || skipped > 0 || entries.Any(q => q.Count > 0))
-                b.AppendLine("（部分文件已变动、过大、无法读取或超出摘录范围。）");
-            if (b.Length < 6)
-                throw new InvalidOperationException("没有可用的文本或工程文件。");
+            material.Partial = w.Partial || w.Sampled || skipped > 0 || entries.Any(q => q.Count > 0);
             var item = new ImportItem
             {
                 Root = w.Root,
                 PrivacyStamp = privacy.Stamp,
                 Name = Shorten(Safe(w.Label), 80),
                 Since = w.Start, Day = w.Day,
-                Text = Shorten(b.ToString().Trim(), Limit).Replace("\n", "\r\n").Replace("\r\r", "\r")
+                Material = material
             };
+            material.Apply(item, new HashSet<string>());
+            if (item.Text.Length < 6)
+                throw new InvalidOperationException("没有可用的文本或工程文件。");
             item.UpdateDisplay(w);
             return item;
         }

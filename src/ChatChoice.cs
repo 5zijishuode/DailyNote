@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 
 namespace DailyNote
 {
@@ -19,7 +18,7 @@ namespace DailyNote
 
         internal ChatChoice(Window owner, Workspace workspace, string[] selected)
         {
-            View = (Window)XamlReader.Parse(Assets.Read("ChatChoice.xaml"));
+            View = Assets.CreateWindow(Assets.Read("ChatChoice.xaml"));
             if (owner != null)
                 View.Owner = owner;
             View.Width = Math.Min(View.Width, SystemParameters.WorkArea.Width - 22);
@@ -55,7 +54,7 @@ namespace DailyNote
                     Tag = entry, IsChecked = known.Contains(entry.Id),
                     VerticalContentAlignment = VerticalAlignment.Center,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Margin = new Thickness(8, 8, 8, 8), Content = content, ToolTip = App.TitleTip(label)
+                    Margin = new Thickness(2, 2, 2, 2), Padding = new Thickness(9, 9, 9, 9), Content = content, ToolTip = App.TitleTip(label)
                 };
                 System.Windows.Automation.AutomationProperties.SetName(box, label);
                 box.Checked += delegate { Update(); };
@@ -81,10 +80,13 @@ namespace DailyNote
             {
                 string name = System.Windows.Automation.AutomationProperties.GetName(box);
                 bool match = name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                bool chosen = box.IsChecked == true;
+                box.Background = App.Color(chosen ? "#EEF4FF" : "#FBFCFF");
+                box.Foreground = App.Color(chosen ? "#2359C8" : "#253A59");
                 box.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
                 if (match)
                     visible++;
-                if (box.IsChecked == true)
+                if (chosen)
                 {
                     total++;
                     if (!match)

@@ -117,7 +117,7 @@ namespace DailyNote
             return n;
         }
 
-        static bool MatchesSession(FileStream f, SidebarEntry entry, Workspace w)
+        static bool MatchesSession(FileStream f, SidebarEntry entry, Workspace w, PrivateFolders privacy)
         {
             byte[] bytes = new byte[RowLimit];
             int used = 0;
@@ -137,7 +137,13 @@ namespace DailyNote
                 var id = Str(payload, "id");
                 if (id == "")
                     id = Str(payload, "session_id");
-                return Ci.Equals(id, entry.Id) && Ci.Equals(TitleIndex.Normalize(Str(payload, "cwd")), TitleIndex.Normalize(w.Root)) && Ci.Equals(TitleIndex.Normalize(entry.Root), TitleIndex.Normalize(w.Root));
+                string indexed = TitleIndex.Normalize(entry.Root);
+                if (indexed == "" || !Ci.Equals(id, entry.Id) || !Ci.Equals(indexed, TitleIndex.Normalize(w.Root))) return false;
+                string recorded = TitleIndex.Normalize(Str(payload, "cwd"));
+                if (entry.IndexRoot != null && (privacy.Blocked(entry.IndexRoot) ||
+                    !Ci.Equals(WorkspaceLocation.MovedTo(entry.IndexRoot), indexed))) return false;
+                return Ci.Equals(recorded, indexed) || (recorded.Length > 0 && !privacy.Blocked(recorded) &&
+                    Ci.Equals(WorkspaceLocation.MovedTo(recorded), indexed));
             }
 
             return false;
@@ -285,12 +291,12 @@ namespace DailyNote
 
         // Scan backwards in fixed blocks. Check each record's timestamp before
         // parsing any body. Large tool output and screenshots need no line buffer.
-        static Log ReadOne(string path, Workspace w, SidebarEntry entry, CancellationToken token)
+        static Log ReadOne(string path, Workspace w, SidebarEntry entry, PrivateFolders privacy, CancellationToken token)
         {
             var log = new Log();
             using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.RandomAccess))
             {
-                if (!MatchesSession(f, entry, w))
+                if (!MatchesSession(f, entry, w, privacy))
                     throw new InvalidDataException();
                 var decoder = Json();
                 var day = w.Start;
@@ -472,7 +478,7 @@ namespace DailyNote
         internal static ChatDigest Read(Workspace w, PrivateFolders privacy, CancellationToken token, string[] allowed = null)
         {
             var result = new ChatDigest();
-            if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !WorkspaceScanner.AllowedRoot(w.Root))
+            if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !w.CanReadDirectoryOrChat)
                 return result;
             int errors = 0, shown = 0;
             var logs = new List<Log>();
@@ -497,7 +503,7 @@ namespace DailyNote
                         continue;
                     }
 
-                    var log = ReadOne(path, w, e, token);
+                    var log = ReadOne(path, w, e, privacy, token);
                     if (log.Turns.Count > 0)
                         logs.Add(log);
                     else if (log.Partial)

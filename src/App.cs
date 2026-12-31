@@ -4,7 +4,6 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -127,7 +126,7 @@ namespace DailyNote
 
         static Window WindowFrom(string file)
         {
-            return (Window)XamlReader.Parse(Assets.Read(file));
+            return Assets.CreateWindow(Assets.Read(file));
         }
 
         static string Limit(string s, int max)
@@ -148,7 +147,7 @@ namespace DailyNote
             root.SizeChanged += delegate
             {
                 bool shortWin = root.ActualHeight < 660; // 高度不足时压缩留白
-                Label("DateText").Visibility = Show(root.ActualWidth >= 960);
+                Get<StackPanel>("HeaderDate").Visibility = Show(root.ActualWidth >= 990);
                 Get<Border>("BadgePanel").Visibility = Show(root.ActualWidth >= 900); // 窄窗口给飞书和设置按钮留出空间
                 root.RowDefinitions[0].Height = new GridLength(shortWin ? 58 : 76); // 缩短标题区
                 root.RowDefinitions[2].Height = new GridLength(shortWin ? 36 : 48); // 保留底部状态提示
@@ -303,7 +302,7 @@ namespace DailyNote
             // 说明本地操作和网络发送范围。
             Btn("Info").Click += delegate
             {
-                MessageBox.Show(win, "选择工作区\r\n按 Codex 对话标题或目录搜索。鼠标悬停可看完整标题和路径。同一目录有多条候选对话时，先选对话标题。工程文件按目录提取。“推测关联”需单独核对、勾选。无法匹配时显示目录名。点击“排除”可长期跳过私人目录，“已排除”可恢复。\r\n\r\n" + "素材范围\r\n勾选工作区会读取该目录内所选日期的 Codex 问答和工程文件。也可点标签单独选择来源。未勾选的项目只查本机索引和文件信息。按本机时间筛选消息与文件，修改时间不代表完成时间。方案讨论可单独成稿，不等于实测。导入前请分别检查两类摘录。\r\n\r\n" + "生成与复制\r\nCtrl + Enter 生成，Esc 取消。可直接编辑，按 Alt + 1、2、3 分别复制，也可以打开悬浮复制小窗。\r\n\r\n" + "内容核对\r\n橙色标记的计划是 AI 建议，请修改或确认后再复制。将鼠标放在计划或协助栏的标题上，可查看相应的原文依据。核对数量、型号、状态和日期后，再由你提交。\r\n\r\n" + "数据和账号\r\n点击生成时，将手写要点、日期和所选摘录交给当前选择的 Codex 或官方 OpenAI API 处理。API 独立计费。不会额外上传目录名和对话标题。请先删除敏感信息。飞书汇报可选，使用独立 Edge 登录。点击确认提交后，三栏正文会写入飞书并提交，网页可能自动存草稿。\r\n\r\n" + "日报与周报模板分别保存在本机，复制全文与导出成稿将按所选模板排版。草稿不会自动保存。保存草稿会在你选择的位置写入明文。复制的内容受 Windows 剪贴板历史及同步设置影响。云端处理与日志遵循所选服务的政策和账户设置。", "使用与隐私", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(win, "选择工作区\r\n自动识别本机 Codex 工作区，也可在模型设置中跨盘添加多个根目录。按对话标题或目录搜索。鼠标悬停可看完整标题和路径。同一目录有多条候选对话时，先选对话标题。工程文件按目录提取。“推测关联”需单独核对、勾选。无法匹配时显示目录名。点击“排除”可长期跳过私人目录，“已排除”可恢复。\r\n\r\n" + "素材范围\r\n勾选工作区会读取该目录内所选日期的 Codex 问答和工程文件。也可点标签单独选择来源。未勾选的项目只查本机索引和文件信息。按本机时间筛选消息与文件，修改时间不代表完成时间。方案讨论可单独成稿，不等于实测。导入前请分别检查两类摘录。\r\n\r\n" + "生成与复制\r\nCtrl + Enter 生成，Esc 取消。可直接编辑，按 Alt + 1、2、3 分别复制，也可以打开悬浮复制小窗。\r\n\r\n" + "内容核对\r\n橙色标记的计划是 AI 建议，请修改或确认后再复制。将鼠标放在计划或协助栏的标题上，可查看相应的原文依据。核对数量、型号、状态和日期后，再由你提交。\r\n\r\n" + "数据和账号\r\n点击生成时，将手写要点、日期和所选摘录交给当前选择的 Codex 或官方 OpenAI API 处理。API 独立计费。不会额外上传目录名和对话标题。请先删除敏感信息。飞书汇报可选，使用独立 Edge 登录。点击确认提交后，三栏正文会写入飞书并提交，网页可能自动存草稿。\r\n\r\n" + "日报与周报模板分别保存在本机，复制全文与导出成稿将按所选模板排版。草稿不会自动保存。保存草稿会在你选择的位置写入明文。复制的内容受 Windows 剪贴板历史及同步设置影响。云端处理与日志遵循所选服务的政策和账户设置。", "使用与隐私", MessageBoxButton.OK, MessageBoxImage.Information);
             };
             // 保存可恢复的本地草稿。
             Btn("Save").Click += delegate
@@ -434,6 +433,7 @@ namespace DailyNote
                 Foreground = App.Color("#192740"),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
+            Assets.ApplyTheme(w);
             if (MainWindow.IsVisible)
                 w.Owner = MainWindow;
             var g = new Grid
@@ -519,12 +519,15 @@ namespace DailyNote
             previous = null;
             bool keepNotes = !example;
             Restore(new VersionState { Notes = keepNotes ? notes.Text : "", Sources = ImportItem.Clone(items), Values = new[] { "", "", "" } });
-            Message(sources.Count == 0 ? "已应用" + Range.Kind + "日期 " + Range.Range + "，当前没有工作区摘录。" : "已导入 " + sources.Count + " 个工作区。可直接生成，或补充你的安排、重点和需要的协助。", false);
+            Message(sources.Count == 0 ? "已应用" + Range.Kind + "日期 " + Range.Range + "，当前没有工作区摘录。" : "已导入 " + ImportItem.Projects(sources).Count() + " 个工作区。可直接生成，或补充你的安排、重点和需要的协助。", false);
         }
 
         internal bool RefreshDisplay(List<ImportItem> items)
         {
-            if (sources.Count != items.Count || !sources.All(s => items.Any(x => String.Equals(x.Root, s.Root, StringComparison.OrdinalIgnoreCase) && x.Text == s.Text && x.Dialogue == s.Dialogue && x.Day == s.Day && x.Start == s.Start)))
+            if (sources.Count != items.Count || !sources.All(s => items.Any(x =>
+                String.Equals(x.Root, s.Root, StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(x.ProjectRoot, s.ProjectRoot, StringComparison.OrdinalIgnoreCase) &&
+                x.Text == s.Text && x.Dialogue == s.Dialogue && x.Day == s.Day && x.Start == s.Start)))
                 return false;
             sources = ImportItem.Clone(items);
             Sync();
@@ -640,12 +643,13 @@ namespace DailyNote
             else if (!Range.TodayOnly) Label("NotesHint").Text = "汇报日期为 " + Period.Iso(Range.Last) + "。请补充当天工作和次日计划，较早的素材用于对比。";
             var intro = Label("InputIntro");
             intro.Visibility = Show(hasProjects);
-            intro.Text = String.Join("\n", sources.GroupBy(s => s.DisplayName).Select(g => g.Count() > 1 ? g.Key + "（" + g.Count() + " 个目录）" : g.First().DisplayDetail));
+            var projects = ImportItem.Projects(sources).ToList();
+            intro.Text = String.Join("\n", projects.Select(g => g.Count() > 1 ? g.First().DisplayName + "（" + g.Count() + " 个目录）" : g.First().DisplayDetail));
             string selection = String.Join("\n\n", sources.Select(s => s.DisplayDetail + "\n" + s.Root + "  ·  " + (s.HasChat ? "对话 " : "") + (s.HasFiles ? "文件 " : "") + s.Length + " 字符"));
             intro.ToolTip = hasProjects ? TitleTip(selection) : null;
-            Label("InputGuide").Text = hasProjects ? (talks ? (files ? "对话 + 文件" : "仅今日对话") : "仅工程文件") : "可选 · 从本机补充素材";
+            Label("InputGuide").Text = hasProjects ? (talks ? (files ? "对话 + 文件" : "仅今日对话") : "仅工程文件") : "近 7 天的对话与文件";
             if (!Range.TodayOnly) Label("InputGuide").Text = Range.Caption + (week ? "" : " · 截止日日报");
-            Label("ProjectCaption").Text = hasProjects ? "已选 " + sources.Count + " 个工作区" : "选择工作区";
+            Label("ProjectCaption").Text = hasProjects ? "已选 " + projects.Count + " 个工作区" : "选择工作区";
             Btn("Projects").IsEnabled = Btn("DropSources").IsEnabled = !Busy;
             Btn("DropSources").Visibility = Show(hasProjects);
             bool tip = !Stale && !String.IsNullOrWhiteSpace(detailTip);
