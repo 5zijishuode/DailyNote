@@ -18,7 +18,11 @@ namespace DailyNote
     internal sealed class Picker
     {
         internal readonly Window View;
-        internal readonly DateTime Day = DateTime.Today;
+        readonly DateTime opened = DateTime.Today;
+        readonly Period initial;
+        internal Period Range;
+        internal DateTime Day { get { return Range.Last; } }
+        bool updatingRange;
         internal List<Workspace> Projects = new List<Workspace>();
         internal List<ImportItem> Selected;
         internal readonly List<string> Added;
@@ -63,18 +67,39 @@ namespace DailyNote
             }
         }
 
-        internal Picker(Window owner, List<ImportItem> existing, List<string> added, PrivateFolders preferences = null)
+        internal Picker(Window owner, List<ImportItem> existing, List<string> added, PrivateFolders preferences = null, Period period = null)
         {
             View = (Window)XamlReader.Parse(Assets.Read("Picker.xaml"));
             if (owner != null)
                 View.Owner = owner;
             privacy = preferences ?? new PrivateFolders();
             Added = added.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            Selected = ImportItem.Clone(existing).Where(x => x.Day.Date == Day && privacy.CanSend(x)).ToList();
+            initial = period ?? Period.Default(false);
+            Range = initial.Current ? initial : Period.Default(initial.Weekly);
+            Selected = ImportItem.Clone(existing).Where(x => Range.Matches(x) && privacy.CanSend(x)).ToList();
             hadItems = existing.Count != 0;
             View.Width = Math.Min(View.Width, SystemParameters.WorkArea.Width - 22);
             View.Height = Math.Min(View.Height, SystemParameters.WorkArea.Height - 20);
-            Label("Today").Text = Day.ToString("yyyy 年 M 月 d 日") + "   ·   本机时间";
+            var first = Get<ComboBox>("StartDay");
+            var last = Get<ComboBox>("EndDay");
+            var dates = Enumerable.Range(-6, 7).Select(i => opened.AddDays(i).ToString("MM/dd ddd",
+                System.Globalization.CultureInfo.GetCultureInfo("zh-CN"))).ToArray();
+            first.ItemsSource = dates;
+            last.ItemsSource = dates;
+            ShowRange();
+            first.SelectionChanged += async delegate {
+                if (updatingRange || first.SelectedIndex < 0) return;
+                var start = opened.AddDays(first.SelectedIndex - 6);
+                await ChangeRange(start, start > Day ? start : Day);
+            };
+            last.SelectionChanged += async delegate {
+                if (updatingRange || last.SelectedIndex < 0) return;
+                var end = opened.AddDays(last.SelectedIndex - 6);
+                await ChangeRange(end < Range.First ? end : Range.First, end);
+            };
+            Btn("DayOnly").Click += async delegate { await ChangeRange(opened, opened); };
+            Btn("ThisWeek").Click += async delegate { await ChangeRange(opened.AddDays(-(((int)opened.DayOfWeek + 6) % 7)), opened); };
+            Btn("LastSeven").Click += async delegate { await ChangeRange(opened.AddDays(-6), opened); };
             View.Loaded += async delegate
             {
                 await Load(false);
@@ -101,7 +126,7 @@ namespace DailyNote
                 onlyDiscussion = !onlyDiscussion;
                 RenderList();
                 Get<ScrollViewer>("Scroll").ScrollToTop();
-                Notice(onlyDiscussion ? "仅显示今天有对话活动、未发现文件改动的工作区。筛选不会改变已有勾选。" : "已显示全部来源。点击生成日报时才发送所选摘录。");
+                Notice(onlyDiscussion ? "仅显示有对话候选、未发现文件改动的工作区。筛选不会改变已有勾选。" : "已显示全部来源。点击生成报告时才发送所选摘录。");
             };
             Text.TextChanged += delegate
             {
@@ -111,7 +136,7 @@ namespace DailyNote
                     {
                         active.Dialogue = Text.Text;
                         active.ChangedChat = true;
-                        Label("SourceInfo").Text = "今日对话 · 已编辑";
+                        Label("SourceInfo").Text = "对话摘录 · 已编辑";
                     }
                     else
                     {
@@ -168,7 +193,7 @@ namespace DailyNote
             {
                 if (busy || !CanImport())
                     return;
-                if (DateTime.Today != Day)
+                if (DateTime.Today != opened || !Range.Current)
                 {
                     Notice("已跨日，请关闭窗口重新选择。", true);
                     return;
@@ -182,6 +207,40 @@ namespace DailyNote
             };
             Summary();
             Edit(null);
+        }
+
+        void ShowRange()
+        {
+            updatingRange = true;
+            Get<ComboBox>("StartDay").SelectedIndex = 6 + (Range.First - opened).Days;
+            Get<ComboBox>("EndDay").SelectedIndex = 6 + (Range.Last - opened).Days;
+            updatingRange = false;
+            Label("Today").Text = Range.Kind + "   ·   " + Range.Range;
+            Label("ScopeTip").Text = Range.Weekly ? "汇总所选日期的工作" : "日报日期为 " + Day.ToString("MM/dd");
+            foreach (string key in new[] { "DayOnly", "ThisWeek", "LastSeven" })
+            {
+                int offset = key == "DayOnly" ? 0 : key == "ThisWeek" ? ((int)opened.DayOfWeek + 6) % 7 : 6;
+                Btn(key).Background = App.Color(Day == opened && Range.First == opened.AddDays(-offset) ? "#E7EFFF" : "#FFFFFF");
+            }
+        }
+
+        internal async Task ChangeRange(DateTime first, DateTime last)
+        {
+            if (busy || closed || (first == Range.First && last == Day)) return;
+            if (first > last || first < opened.AddDays(-6) || last > opened ||
+                (Selected.Count != 0 && MessageBox.Show(View, "切换日期后需要重新勾选，预览编辑将清空。取消导入可返回原稿。继续吗？",
+                "切换日期", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes))
+            {
+                ShowRange();
+                return;
+            }
+            Range = new Period(first, last, Range.Weekly);
+            ShowRange();
+            Selected.Clear();
+            Projects.Clear();
+            Edit(null);
+            RenderList();
+            await Load(false);
         }
 
         internal async Task AddFolder(string selectedPath)
@@ -251,6 +310,7 @@ namespace DailyNote
         void SetBusy(bool value)
         {
             busy = value;
+            Get<StackPanel>("PeriodBar").IsEnabled = !busy;
             Get<StackPanel>("List").IsEnabled = !busy;
             Get<TextBox>("Search").IsEnabled = !busy;
             foreach (var x in new[]
@@ -301,7 +361,7 @@ namespace DailyNote
                 Get<TextBox>("Search").Clear();
                 RenderList();
                 Get<ScrollViewer>("Scroll").ScrollToTop();
-                Notice(hidden ? "仅在此处显示排除项的名称和路径，不读取其工程文件。" : "按目录勾选。对话标题仅在本机显示，不作为日报素材。");
+                Notice(hidden ? "仅在此处显示排除项的名称和路径，不读取其工程文件。" : "按目录勾选。对话标题仅在本机显示，不作为报告素材。");
             }
             catch (OperationCanceledException)
             {
@@ -318,10 +378,10 @@ namespace DailyNote
             if (busy)
                 return;
             SetBusy(true);
-            Notice(refresh ? "正在刷新已选择的对话和文件…" : "正在匹配本机对话索引和今日文件信息…");
+            Notice(refresh ? "正在刷新已选择的对话和文件…" : "正在匹配本机对话索引和文件信息…");
             try
             {
-                var found = await Task.Run(() => WorkspaceScanner.Scan(Day, Added, privacy, cancel.Token));
+                var found = await Task.Run(() => WorkspaceScanner.Scan(Day, Added, privacy, cancel.Token, Range.First));
                 if (closed)
                     return;
                 Projects = found;
@@ -358,7 +418,7 @@ namespace DailyNote
                 else if (Selected.Any(x => !String.IsNullOrEmpty(x.ReadWarning)))
                     Notice("部分来源未能读取，请分别核对已选项目的预览和提示。", true);
                 else
-                    Notice(Projects.Any(w => w.HasTitle) ? "勾选后才读取内容。点击生成日报时，所选摘录才会发送给所选服务。" : "未匹配到本机 Codex 对话标题，暂时显示目录名。可稍后刷新。");
+                    Notice(Projects.Any(w => w.HasTitle) ? "勾选后才读取内容。点击生成报告时，所选摘录才会发送给所选服务。" : "未匹配到本机 Codex 对话标题，暂时显示目录名。可稍后刷新。");
             }
             catch (OperationCanceledException)
             {
@@ -381,7 +441,7 @@ namespace DailyNote
 
         bool CanImport()
         {
-            return !privacy.Broken && (Selected.Count > 0 || hadItems) && Selected.All(s => s.Ready) && Selected.Sum(s => s.Length) <= 48000;
+            return !privacy.Broken && (Selected.Count > 0 || hadItems || Range.First != initial.First || Day != initial.Last) && Selected.All(s => s.Ready && Range.Matches(s)) && Selected.Sum(s => s.Length) <= 48000;
         }
 
         void Summary()
@@ -389,7 +449,7 @@ namespace DailyNote
             int len = Selected.Sum(s => s.Length);
             Label("Total").Text = "已选 " + Selected.Count + " 个工作区    ·    共 " + len.ToString("N0") + " 字符";
             Label("Chars").Text = active == null ? "" : Text.Text.Length.ToString("N0") + " 字符";
-            Btn("Import").Content = Selected.Count > 0 ? "导入 " + Selected.Count + " 个工作区" : hadItems ? "移除所有素材" : "导入所选";
+            Btn("Import").Content = Selected.Count > 0 ? "导入 " + Selected.Count + " 个工作区" : hadItems ? "移除所有素材" : "应用日期";
             Btn("Import").IsEnabled = !busy && CanImport();
             Btn("None").IsEnabled = !busy && Selected.Count > 0;
             if (!busy && len > 48000)
@@ -421,11 +481,11 @@ namespace DailyNote
                 button.Foreground = App.Color(selected ? "#1954D3" : "#627491");
             }
 
-            Label("SourceInfo").Text = which == null ? "" : showChat ? (which.ChangedChat ? "今日对话 · 已编辑" : which.ChatInfo) : (which.ChangedFiles ? "工程文件 · 已编辑" : "按今日修改时间筛选");
+            Label("SourceInfo").Text = which == null ? "" : showChat ? (which.ChangedChat ? "对话摘录 · 已编辑" : which.ChatInfo) : (which.ChangedFiles ? "工程文件 · 已编辑" : "按所选日期筛选");
             Label("SourceInfo").ToolTip = showChat ? which.ChatInfo : null;
             bool warning = which != null && !String.IsNullOrEmpty(which.ReadWarning);
             Label("PreviewTip").Foreground = App.Color(warning ? "#995100" : "#596D8C");
-            Label("PreviewTip").Text = warning ? which.ReadWarning : showChat ? "仅摘录你的发言和正式答复。请删去无关、敏感内容，核对方案是否已实施。" : "可在此删改摘录。只影响本次日报，不会修改原始对话或文件。";
+            Label("PreviewTip").Text = warning ? which.ReadWarning : showChat ? "仅摘录你的发言和正式答复。请删去无关、敏感内容，核对方案是否已实施。" : "可在此删改摘录。只影响本次报告，不会修改原始对话或文件。";
             Text.Text = which == null ? "" : showChat ? which.Dialogue : which.Text;
             Text.IsReadOnly = which == null || busy;
             Text.IsUndoEnabled = false;
@@ -476,7 +536,7 @@ namespace DailyNote
             }
             string title = w.MatchingTitle(Get<TextBox>("Search").Text.Trim());
             SetBusy(true);
-            Notice("正在本机读取所选工作区的" + (files && chat ? "今日对话和工程文件" : chat ? "今日对话" : "工程文件") + "…");
+            Notice("正在本机读取所选工作区的" + (files && chat ? "对话摘录和工程文件" : chat ? "对话摘录" : "工程文件") + "…");
             try
             {
                 var item = await Task.Run(() => Evidence.ReadSources(w, privacy, cancel.Token, files, chat, current, requested));
@@ -484,7 +544,7 @@ namespace DailyNote
                     return;
                 if (!item.HasFiles && !item.HasChat)
                 {
-                    Notice(String.IsNullOrWhiteSpace(item.ReadWarning) ? "没有可用的当日素材。" : item.ReadWarning, true);
+                    Notice(String.IsNullOrWhiteSpace(item.ReadWarning) ? "没有可用的区间素材。" : item.ReadWarning, true);
                     return;
                 }
 
@@ -547,7 +607,7 @@ namespace DailyNote
         Button SourceButton(Workspace w, ImportItem selected, bool chat)
         {
             bool on = selected != null && (chat ? selected.HasChat : selected.HasFiles);
-            string caption = chat ? "今日对话" : "工程文件";
+            string caption = chat ? "对话摘录" : "工程文件";
             int number = chat ? w.Chats.Count : w.Files.Count;
             string shown = chat && on && selected.ChatIds != null && number > 1
                 ? selected.ChatIds.Length + "/" + number : number.ToString();
@@ -560,7 +620,7 @@ namespace DailyNote
                 Foreground = App.Color(on ? "#2056C5" : "#465D81"),
                 Background = App.Color(on ? "#E3EDFF" : "#FFFFFF"),
                 BorderBrush = App.Color(on ? "#B8CFFA" : "#D7E1F2"),
-                ToolTip = chat ? "按本机今天的时间筛选该目录下的提问和正式答复。数量为有活动的对话候选数。" : "只提取本机今天修改的工程文件。数量为候选文件数。"
+                ToolTip = chat ? "按消息时间筛选。包括截止日后仍更新的候选对话，选中后核对实际日期。" : "以本机文件的最后修改时间为准。数量为候选文件数。"
             };
             System.Windows.Automation.AutomationProperties.SetName(btn, (on ? "移除" : "读取") + caption + " " + w.Label);
             btn.Click += async delegate
@@ -583,10 +643,10 @@ namespace DailyNote
             Btn("ChatOnly").Background = App.Color(onlyDiscussion ? "#E8F0FF" : "#F8FAFE");
             Btn("ChatOnly").BorderBrush = App.Color(onlyDiscussion ? "#99BBFF" : "#DCE3F0");
             var visible = Projects.Where(w => w.Hidden == hidden && (!hidden || privacy.Direct(w.Root)) && DisplayRow(w).Matches(q) && (!onlyDiscussion || w.Chats.Count > 0 && w.Files.Count == 0)).ToList();
-            Label("Count").Text = (hidden ? "已排除" : "今日工作区") + "  " + visible.Count;
+            Label("Count").Text = (hidden ? "已排除" : "工作区") + "  " + visible.Count;
             Btn("Hidden").Content = hidden ? "返回列表" : "已排除  " + Projects.Count(w => w.Hidden && privacy.Direct(w.Root));
             if (visible.Count == 0)
-                list.Children.Add(new TextBlock { Text = hidden ? "没有匹配的排除项。" : onlyDiscussion ? "未找到匹配的纯对话工作区。点击“返回全部”可查看其他项目。" : q == "" ? "没找到今天有对话或文件改动的工程。可以添加其他目录。" : "没有匹配的工作区。", TextWrapping = TextWrapping.Wrap, Foreground = App.Color("#63718A"), Margin = new Thickness(6, 15, 6, 0) });
+                list.Children.Add(new TextBlock { Text = hidden ? "没有匹配的排除项。" : onlyDiscussion ? "未找到匹配的纯对话工作区。点击“返回全部”可查看其他项目。" : q == "" ? "没找到所选日期有对话或文件改动的工程。可以添加其他目录。" : "没有匹配的工作区。", TextWrapping = TextWrapping.Wrap, Foreground = App.Color("#63718A"), Margin = new Thickness(6, 15, 6, 0) });
             foreach (var w in visible)
             {
                 var row = w;
@@ -683,7 +743,7 @@ namespace DailyNote
                         var change = new Button
                         {
                             Content = "选对话", FontSize = 12, Padding = new Thickness(7, 3, 7, 3),
-                            ToolTip = "重新选择要纳入日报的对话"
+                            ToolTip = "重新选择要纳入报告的对话"
                         };
                         change.Click += async delegate
                         {

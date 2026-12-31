@@ -356,7 +356,7 @@ namespace DailyNote
         static string LatestChecks(Workspace w, List<ChangedFile> all, PrivateFolders privacy, CancellationToken token)
         {
             var b = new StringBuilder();
-            DateTime published = all.Where(f => new[] { "xlsx", "docx", "htm", "html", "md", "pdf" }.Contains(f.Ext) && f.Score >= 70).Select(f => f.When).DefaultIfEmpty(w.Day).Max();
+            DateTime published = all.Where(f => new[] { "xlsx", "docx", "htm", "html", "md", "pdf" }.Contains(f.Ext) && f.Score >= 70).Select(f => f.When).DefaultIfEmpty(w.Start).Max();
             int captured = 0;
             foreach (var f in all.Where(f => f.Ext == "json" && f.When > published && f.Size <= 260000 && Regex.IsMatch(f.Rel, @"(?i)(^|/)(measure(?:ments?)?|results?|checks?|tests?|evidence|analysis|review|proof|validation|reports?)/|(?:[_.-]|^)(?:home|ack|recovery|status|test|result|audit|final|summary|validation|verified)(?:[_.-]|$)")).OrderByDescending(f => f.When).Take(14))
             {
@@ -450,7 +450,7 @@ namespace DailyNote
                         continue;
                     if (captured == 0)
                         b.AppendLine("【较新的检查记录】先后顺序按文件更新时间排列，仅代表所列检查的范围。");
-                    b.AppendLine("[" + f.When.ToString("HH:mm:ss") + " " + Shorten(Safe(f.Rel), 76) + "] " + Shorten(line, 700));
+                    b.AppendLine("[" + f.When.ToString("yyyy-MM-dd HH:mm:ss") + " " + Shorten(Safe(f.Rel), 76) + "] " + Shorten(line, 700));
                     captured++;
                 }
                 catch (Exception ex)
@@ -470,14 +470,14 @@ namespace DailyNote
             token.ThrowIfCancellationRequested();
             if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !WorkspaceScanner.AllowedRoot(w.Root))
                 throw new InvalidOperationException();
-            if (keep != null && (!privacy.CanSend(keep) || !String.Equals(keep.Root, w.Root, StringComparison.OrdinalIgnoreCase) || keep.Day != w.Day))
+            if (keep != null && (!privacy.CanSend(keep) || !String.Equals(keep.Root, w.Root, StringComparison.OrdinalIgnoreCase) || keep.Day != w.Day || keep.Start != w.Start))
                 throw new InvalidDataException();
             var item = new ImportItem
             {
                 Root = w.Root,
                 PrivacyStamp = privacy.Stamp,
                 Name = Shorten(Safe(w.Label), 80),
-                Day = w.Day
+                Since = w.Start, Day = w.Day
             };
             item.UpdateDisplay(w, keep == null ? null : keep.LocalTitle);
             var warnings = new List<string>();
@@ -551,8 +551,12 @@ namespace DailyNote
         {
             if (w.Hidden || privacy.Broken || privacy.Blocked(w.Root) || !WorkspaceScanner.AllowedRoot(w.Root))
                 throw new InvalidOperationException("该工作区不可用。");
-            var all = w.Files.Where(x => x.Score >= 0 && x.When.Date == w.Day).OrderByDescending(x => x.Score).ThenByDescending(x => x.When).ToList();
-            var groups = all.GroupBy(x => x.Group).OrderByDescending(g => g.Max(f => f.Score)).ThenByDescending(g => g.Max(f => f.When)).Take(12).ToList();
+            var all = w.Files.Where(x => x.Score >= 0 && x.When.Date >= w.Start && x.When.Date <= w.Day).OrderByDescending(x => x.Score).ThenByDescending(x => x.When).ToList();
+            // Rotate across dates before taking additional folders from a busy day.
+            var groups = all.GroupBy(x => x.When.Date)
+                .SelectMany(day => day.GroupBy(x => x.Group).Select((g, i) => new { Group = g, Index = i }))
+                .OrderBy(x => x.Index).ThenByDescending(x => x.Group.Max(f => f.Score))
+                .ThenByDescending(x => x.Group.Max(f => f.When)).Take(12).Select(x => x.Group).ToList();
             var b = new StringBuilder();
             b.Append(LatestChecks(w, all, privacy, token));
             var index = new StringBuilder();
@@ -564,7 +568,7 @@ namespace DailyNote
                 var paths = group.Where(f => WorkspaceScanner.Code.Contains(f.Ext)).Take(6).ToArray();
                 var names = docs.Concat(paths).Select(f => Shorten(Safe(f.Name), 68)).Where(n => n.Length > 0).Distinct().ToList();
                 if (names.Count > 0)
-                    index.AppendLine("【" + Safe(group.Key) + "】当日修改文件节选  " + Shorten(String.Join("、", names), 340));
+                    index.AppendLine("【" + Period.Iso(group.First().When) + "  " + Safe(group.Key) + "】修改文件节选  " + Shorten(String.Join("、", names), 340));
                 entries.Add(new Queue<ChangedFile>(group.Where(f => Size(f) > 0).Take(30)));
             }
 
@@ -589,7 +593,8 @@ namespace DailyNote
                             continue;
                         }
 
-                        int budget = Math.Min(Size(f), max - b.Length - 115);
+                        int budget = Math.Min(Size(f), max - b.Length - 130);
+                        if (w.Start < w.Day && round == 0) budget = Math.Min(budget, Math.Max(150, max / groups.Count - 130));
                         if (budget < 80)
                             continue;
                         if ((f.Ext == "json" || f.Ext == "csv" || f.Ext == "tsv" || f.Ext == "txt") && f.Score < 65)
@@ -601,7 +606,7 @@ namespace DailyNote
                         if (excerpt.Length < 2 || !seen.Add(excerpt))
                             continue;
                         string kind = WorkspaceScanner.Code.Contains(f.Ext) ? "（符号名）" : "";
-                        b.AppendLine("\n[" + f.When.ToString("HH:mm") + "  " + Shorten(Safe(f.Rel), 80) + kind + "]");
+                        b.AppendLine("\n[" + f.When.ToString("yyyy-MM-dd HH:mm") + "  " + Shorten(Safe(f.Rel), 80) + kind + "]");
                         b.AppendLine(Shorten(excerpt, budget));
                     }
                     catch (Exception ex)
@@ -624,7 +629,7 @@ namespace DailyNote
                 Root = w.Root,
                 PrivacyStamp = privacy.Stamp,
                 Name = Shorten(Safe(w.Label), 80),
-                Day = w.Day,
+                Since = w.Start, Day = w.Day,
                 Text = Shorten(b.ToString().Trim(), Limit).Replace("\n", "\r\n").Replace("\r\r", "\r")
             };
             item.UpdateDisplay(w);

@@ -273,7 +273,10 @@ namespace DailyNote
                 {
                     foreach (var e in chatRows[root].OrderByDescending(x => x.Updated).GroupBy(x => x.Id, Ci).Select(g => g.First()))
                     {
-                        if (e.LocalActivity.Date == w.Day || Conversation.MetadataToday(e, w.Day))
+                        // A thread active after the end may still have older turns in range.
+                        // Never inspect its messages until the user explicitly selects it.
+                        if ((e.LocalActivity.Date >= w.Start && e.LocalActivity.Date <= DateTime.Today)
+                            || Conversation.MetadataSince(e, w.Start))
                             w.Chats.Add(e);
                     }
                 }

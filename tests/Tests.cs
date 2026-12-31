@@ -501,6 +501,7 @@ namespace DailyNote
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 Preferences.Current = new Provider();
                 Test();
+                WeekCases();
                 TitleCases();
                 ReleaseCases();
                 if (args.Contains("--dialogue") || args.Contains("--dialogue-live"))

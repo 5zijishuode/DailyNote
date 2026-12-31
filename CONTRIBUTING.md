@@ -51,7 +51,8 @@ CI 在 [GitHub 托管的两类运行器](https://docs.github.com/en/actions/refe
 | --- | --- |
 | `src/App.cs`、`Window.xaml`、`Float.xaml` | 主窗、编辑、复制、取消、未保存提醒 |
 | `src/Picker.cs`、`Picker.xaml`、`ChatChoice.cs`、`ChatChoice.xaml`、`Workspaces.cs` | 目录发现、选择来源、本机排除清单、摘录预览 |
-| `src/TitleIndex.cs`、`Conversation.cs` | 本机只读索引、会话归属与当日消息筛选 |
+| `src/TitleIndex.cs`、`Conversation.cs` | 本机只读索引、会话归属与日期区间筛选 |
+| `src/Period.cs`、`src/WeekImage.cs` | 本机日期范围、周报长图与 PNG 导出 |
 | `src/Evidence.cs` | 有界文档读取、工程信息筛选及遮盖 |
 | `src/Core.cs`、`writing.txt`、`schema.json` | 生成指令、结构化结果、引用检查和 Codex 子进程 |
 | `src/Preferences.cs`、`Settings.cs`、`Settings.xaml` | 模型设置、DPAPI 与工作区根目录 |

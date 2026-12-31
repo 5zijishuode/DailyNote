@@ -30,14 +30,24 @@
   </Style>
  </Window.Resources>
  <Grid Background="#F3F6FB">
-  <Grid.RowDefinitions><RowDefinition Height="88"/><RowDefinition/><RowDefinition Height="75"/></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="122"/><RowDefinition/><RowDefinition Height="75"/></Grid.RowDefinitions>
   <Border Background="#FFFFFF" BorderThickness="0,0,0,1" BorderBrush="#DFE6F3" Padding="23,0">
    <Grid>
-    <StackPanel VerticalAlignment="Center">
+    <StackPanel VerticalAlignment="Top" Margin="0,13,0,0">
      <StackPanel Orientation="Horizontal"><TextBlock Text="选择工作区" FontSize="21" FontWeight="Bold"/><TextBlock x:Name="Today" Style="{StaticResource Small}" Margin="14,4,0,0"/></StackPanel>
-     <TextBlock Text="勾选工作区读取今日对话和工程文件，也可点下方标签单独选择。" FontSize="13" Foreground="#60728B" Margin="0,6,0,0"/>
+     <TextBlock Text="按本机时间筛选。切换日期后请重新勾选，按消息时间核对对话。" FontSize="13" Foreground="#60728B" Margin="0,6,0,0"/>
     </StackPanel>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <StackPanel x:Name="PeriodBar" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,10">
+     <Button x:Name="DayOnly" Content="今天"/>
+     <Button x:Name="ThisWeek" Content="本周至今" Margin="6,0" ToolTip="从本周一到今天"/>
+     <Button x:Name="LastSeven" Content="近 7 天" ToolTip="含今天和前六天"/>
+     <TextBlock Text="自选" Margin="22,0,10,0" Style="{StaticResource Small}"/>
+     <ComboBox x:Name="StartDay" Width="115" Padding="7,6" AutomationProperties.Name="素材起始日"/>
+     <TextBlock Text="至" Margin="9,0" Style="{StaticResource Small}"/>
+     <ComboBox x:Name="EndDay" Width="115" Padding="7,6" AutomationProperties.Name="素材截止日"/>
+     <TextBlock x:Name="ScopeTip" Style="{StaticResource Small}" Margin="14,0,0,0"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,17,0,0">
       <Button x:Name="Rescan" Content="刷新列表" Margin="0,0,10,0" ToolTip="重新查找对话和文件，仅更新已经勾选的来源"/>
       <Button x:Name="Folder" Content="＋ 添加工程目录" Background="#EBF2FF" BorderBrush="Transparent"/>
     </StackPanel>
@@ -49,7 +59,7 @@
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="35"/><RowDefinition Height="44"/><RowDefinition/><RowDefinition Height="38"/></Grid.RowDefinitions>
      <Grid>
-      <TextBlock x:Name="Count" Style="{StaticResource Section}" Text="今日工作区"/>
+      <TextBlock x:Name="Count" Style="{StaticResource Section}" Text="工作区"/>
       <Button x:Name="Hidden" Content="已排除" Background="Transparent" Foreground="#51668C" BorderBrush="Transparent" Padding="6,5" HorizontalAlignment="Right"/>
      </Grid>
      <Grid Grid.Row="1" Margin="0,5,0,5">
@@ -57,7 +67,7 @@
        <TextBox x:Name="Search" BorderBrush="#DCE3F0" Background="#F9FBFF" Padding="8,4,34,4" VerticalContentAlignment="Center" AutomationProperties.Name="按对话标题或目录搜索"/>
        <TextBlock x:Name="SearchHint" Text="按对话标题或目录搜索" Margin="10,0" Foreground="#8798B0" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="13" TextTrimming="CharacterEllipsis"/>
        <Button x:Name="ClearSearch" Visibility="Collapsed" AutomationProperties.Name="清空搜索" Content="×" FontSize="16" ToolTip="清空搜索" Padding="7,0,7,2" Margin="0,0,4,0" HorizontalAlignment="Right" Background="Transparent" Foreground="#5D708B" BorderBrush="Transparent"/>
-       <Button x:Name="ChatOnly" Grid.Column="1" Content="只看纯对话" FontSize="12" Padding="10,7" Margin="8,0,0,0" ToolTip="只显示今天有对话活动、没有候选工程文件的工作区。不会改变已有勾选。"/>
+       <Button x:Name="ChatOnly" Grid.Column="1" Content="只看纯对话" FontSize="12" Padding="10,7" Margin="8,0,0,0" ToolTip="只显示所选日期有对话活动、没有候选工程文件的工作区。不会改变已有勾选。"/>
      </Grid>
      <ScrollViewer x:Name="Scroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0">
        <StackPanel x:Name="List"/>
@@ -78,8 +88,8 @@
      <TextBlock x:Name="Active" Grid.Row="1" Text="先在左侧勾选工作区" TextWrapping="Wrap" LineHeight="20" MaxHeight="60" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,2,0,9" FontSize="13" Foreground="#275CCC"/>
      <Grid x:Name="Tabs" Grid.Row="2" Margin="0,0,0,10" Visibility="Collapsed">
        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-       <Button x:Name="ChatTab" Content="今日对话" Padding="12,6" FontWeight="SemiBold" ToolTip="查看和编辑今天的提问、补充说明和正式答复"/>
-       <Button Grid.Column="1" x:Name="FileTab" Content="工程文件" Padding="12,6" Margin="7,0,0,0" FontWeight="SemiBold" ToolTip="查看和编辑今天修改的工程文件摘录"/>
+       <Button x:Name="ChatTab" Content="对话摘录" Padding="12,6" FontWeight="SemiBold" ToolTip="查看和编辑所选日期的提问、补充说明和正式答复"/>
+       <Button Grid.Column="1" x:Name="FileTab" Content="工程文件" Padding="12,6" Margin="7,0,0,0" FontWeight="SemiBold" ToolTip="查看和编辑所选日期修改的工程文件摘录"/>
        <TextBlock Grid.Column="2" x:Name="SourceInfo" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" Style="{StaticResource Small}" Margin="8,0,0,0"/>
      </Grid>
      <Grid Grid.Row="3">
@@ -90,10 +100,10 @@
          <Path Data="M2,8 L2,5 Q2,3 4,3 L11,3 L15,7 L25,7 Q27,7 27,9 L27,21 Q27,23 25,23 L4,23 Q2,23 2,21 Z M2,11 L27,11" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="#386CE9" StrokeThickness="2" StrokeLineJoin="Round"/>
        </Border>
        <TextBlock x:Name="EmptyTitle" Text="尚未选择工作区" HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,8"/>
-       <TextBlock x:Name="EmptyText" Text="只有方案讨论、没有改文件，也能写入日报。" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Foreground="#657999" FontSize="13"/>
+       <TextBlock x:Name="EmptyText" Text="只有方案讨论、没有改文件，也能写入报告。" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Foreground="#657999" FontSize="13"/>
       </StackPanel>
      </Grid>
-     <TextBlock Grid.Row="4" x:Name="PreviewTip" Style="{StaticResource Small}" Margin="0,7,0,0" Text="可在此删改摘录。只影响本次日报，不会修改原始对话或文件。" TextWrapping="Wrap"/>
+     <TextBlock Grid.Row="4" x:Name="PreviewTip" Style="{StaticResource Small}" Margin="0,7,0,0" Text="可在此删改摘录。只影响本次报告，不会修改原始对话或文件。" TextWrapping="Wrap"/>
     </Grid>
    </Border>
   </Grid>

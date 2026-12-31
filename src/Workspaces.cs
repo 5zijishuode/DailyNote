@@ -81,6 +81,8 @@ namespace DailyNote
         }
 
         public DateTime Day;
+        internal DateTime? Since;
+        internal DateTime Start { get { return Since ?? Day; } }
         public ImportItem Copy()
         {
             var copy = (ImportItem)MemberwiseClone();
@@ -298,9 +300,9 @@ namespace DailyNote
                     return Root;
                 string title = HasTitle ? String.Join("\n", Titles) : "未匹配到 Codex 对话，显示目录名称";
                 if (Titles.Count > 1)
-                    title = "有多条今日对话时可按标题选择，只读取已选内容。\n" + title;
+                    title = "有多条候选对话时可按标题选择，只读取已选内容。\n" + title;
                 if (Chats.Count > 0)
-                    title += "\n今日对话候选 " + Chats.Count + " 个，勾选后按消息时间核对。";
+                    title += "\n候选对话 " + Chats.Count + " 个，勾选后按消息时间核对。";
                 if (Kind == "FPGA 构建")
                     title += "\n根据多份同名、同大小且修改时间接近的实现报告推断关联。请核对后单独勾选。";
                 if (Kind == "迁移目录")
@@ -311,6 +313,8 @@ namespace DailyNote
 
         internal bool Hidden, Partial, Manual;
         internal DateTime Day;
+        internal DateTime? Since;
+        internal DateTime Start { get { return Since ?? Day; } }
         internal List<ChangedFile> Files = new List<ChangedFile>();
         internal DateTime Latest
         {
@@ -329,8 +333,8 @@ namespace DailyNote
                 if (Hidden)
                     return "已排除，不读取文件";
                 if (!CanRead)
-                    return Partial ? "无法读取部分目录" : "今天没有可用改动或对话";
-                return Latest.ToString("HH:mm") + " 更新" + (Partial ? " · 部分跳过" : "");
+                    return Partial ? "无法读取部分目录" : "所选日期没有可用改动或对话";
+                return Latest.ToString("MM/dd HH:mm") + " 更新" + (Partial ? " · 部分跳过" : "");
             }
         }
     }
@@ -425,7 +429,7 @@ namespace DailyNote
                 }
         }
 
-        internal static List<Workspace> Scan(DateTime day, IEnumerable<string> manual, PrivateFolders privacy, CancellationToken token)
+        internal static List<Workspace> Scan(DateTime day, IEnumerable<string> manual, PrivateFolders privacy, CancellationToken token, DateTime? since = null)
         {
             var result = new List<Workspace>();
             var added = new HashSet<string>(manual, StringComparer.OrdinalIgnoreCase);
@@ -445,10 +449,10 @@ namespace DailyNote
                     {
                         Root = root,
                         Label = Path.GetFileName(root),
-                        Day = day.Date,
+                        Day = day.Date, Since = since,
                         Hidden = privacy.Blocked(root)
                     }
-                    : Inspect(root, day, privacy, token);
+                    : Inspect(root, day, privacy, token, since);
                     w.Manual = custom;
                     result.Add(w);
                 }
@@ -470,7 +474,7 @@ namespace DailyNote
             return result.Where(x => x.Hidden || x.Manual || x.CanRead).OrderByDescending(x => x.Manual).ThenByDescending(x => x.Latest).ThenBy(x => x.Root).ToList();
         }
 
-        internal static Workspace Inspect(string root, DateTime day, PrivateFolders privacy, CancellationToken token)
+        internal static Workspace Inspect(string root, DateTime day, PrivateFolders privacy, CancellationToken token, DateTime? since = null)
         {
             root = Path.GetFullPath(root).TrimEnd('\\');
             var info = new DirectoryInfo(root);
@@ -478,7 +482,7 @@ namespace DailyNote
             {
                 Root = root,
                 Label = info.Name,
-                Day = day.Date,
+                Day = day.Date, Since = since,
                 Hidden = privacy.Blocked(root)
             };
             if (w.Hidden || !AllowedRoot(root))
@@ -525,7 +529,7 @@ namespace DailyNote
                         }
 
                         var f = item as FileInfo;
-                        if (f == null || f.LastWriteTime < day.Date || f.LastWriteTime >= end || f.LastWriteTime > DateTime.Now.AddMinutes(1) || f.Length == 0 || denied.IsMatch(f.Name) || f.Name.StartsWith("~") || f.Name.EndsWith(".min.js", StringComparison.OrdinalIgnoreCase))
+                        if (f == null || f.LastWriteTime < w.Start || f.LastWriteTime >= end || f.LastWriteTime > DateTime.Now.AddMinutes(1) || f.Length == 0 || denied.IsMatch(f.Name) || f.Name.StartsWith("~") || f.Name.EndsWith(".min.js", StringComparison.OrdinalIgnoreCase))
                             continue;
                         if (Regex.IsMatch(f.Name, @"(?i)(^|[_.-])(chat|conversations?|session|history|emails?|messages?|private|contact|passwords?|address|rollout|settings)([_.-]|$)|聊天|对话记录|联系人|人员名单|凭证|收款|身份证|护照|银行|薪资|工资|个人信息|邮件|手机号"))
                             continue;
@@ -576,7 +580,7 @@ namespace DailyNote
             if (!f.PathName.StartsWith(w.Root + "\\", StringComparison.OrdinalIgnoreCase) || p.Blocked(w.Root) || !AllowedRoot(w.Root))
                 return false;
             var info = new FileInfo(f.PathName);
-            if (!info.Exists || info.LastWriteTime.Date != w.Day || info.Length != f.Size || info.LastWriteTime != f.When || (info.Attributes & (FileAttributes.Hidden | FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Offline)) != 0)
+            if (!info.Exists || info.LastWriteTime.Date < w.Start || info.LastWriteTime.Date > w.Day || info.Length != f.Size || info.LastWriteTime != f.When || (info.Attributes & (FileAttributes.Hidden | FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Offline)) != 0)
                 return false;
             for (var dir = info.Directory; dir != null && dir.FullName.Length >= w.Root.Length; dir = dir.Parent)
                 if (!SafeDirectory(dir) || p.Blocked(dir.FullName))
